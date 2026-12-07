@@ -72,6 +72,8 @@ Suggests:
   BSgenome.Hsapiens.UCSC.hg19,
   GenomeInfoDbData,
   txdbmaker,
-  cigarillo
+  cigarillo,
+  Matrix,
+  ashr
 LinkingTo: Rcpp
 VignetteBuilder: knitr

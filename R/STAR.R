@@ -110,6 +110,13 @@ STAR.index <- function(arguments, output.dir = paste0(dirname(arguments[1]), "/S
   print(Sys.time())
   ret <- system(command = call)
   if (ret != 0) stop("STAR INDEX step failed, see error above for more info.")
+  # A killed genomeGenerate used to be masked by later (contaminant) steps; never mark an incomplete index as done
+  if ("genome" %in% names(arguments)) {
+    required <- file.path(output.dir, "genomeDir", c("Genome", "SA", "SAindex", "genomeParameters.txt"))
+    if (!all(file.exists(required)))
+      stop("STAR INDEX incomplete, missing: ", paste(basename(required[!file.exists(required)]), collapse = ", "),
+           " in ", file.path(output.dir, "genomeDir"))
+  }
   message("- Index done")
   saveRDS(object = output.dir, finished.file)
 
@@ -279,6 +286,22 @@ STAR.index <- function(arguments, output.dir = paste0(dirname(arguments[1]), "/S
 #' keep the index loaded. The alternative "noShared" applies to every library.
 #' This is useful for Mac machines especially, or other machines
 #' that do not support shared memory index, usually gives error: "abort trap 6".
+#' @param limit.bam.sort.ram numeric, default 30000000000 (30GB). STAR's own
+#' \code{--limitBAMsortRAM}, the memory budget for the genome alignment step's
+#' BAM-sort stage. Too low a value fails with a fatal "not enough memory for
+#' BAM sorting" error that -- usefully -- reports the exact value STAR actually
+#' needed directly in its own message, so a caller catching that specific error
+#' can retry with a corrected value instead of guessing.
+#' With \code{bam.sort = "Rsamtools"} it is the memory budget (bytes, all
+#' threads together) of the external sort instead.
+#' @param bam.sort character, default "STAR". Who coordinate sorts the genome
+#' BAM. "STAR": STAR's own sort (\code{--outSAMtype BAM SortedByCoordinate}),
+#' which holds the whole BAM in memory and can need several times the BAM size
+#' for very deep libraries. "Rsamtools": STAR writes an unsorted BAM, which is
+#' then sorted with \code{Rsamtools::sortBam} (htslib's samtools sort,
+#' multithreaded, up to 16 threads) within \code{limit.bam.sort.ram}, spilling
+#' to temporary files next to the output. The result has the same name
+#' (\code{Aligned.sortedByCoord.out.bam}) and the unsorted BAM is removed.
 #' @param verbose logical, default TRUE. Print the starting time and each
 #' processing step's actual inputs, outputs and tool command. STAR and fastp
 #' diagnostics remain visible when FALSE.
@@ -360,6 +383,14 @@ STAR.index <- function(arguments, output.dir = paste0(dirname(arguments[1]), "/S
 #' tRNA stages set alignIntronMax=1. These differences should be considered
 #' when choosing a contaminant reference and custom depletion settings.
 #'
+#' @section Extra STAR arguments:
+#' Further STAR options for the genome alignment step can be given through the
+#' environment variable \code{ORFIK_STAR_EXTRA_ARGS}, e.g.
+#' \code{Sys.setenv(ORFIK_STAR_EXTRA_ARGS = "--limitOutSJcollapsed 5000000")}
+#' when STAR stops with "buffer size for SJ output is too small". The value is
+#' split on whitespace and appended last to the genome step's STAR call
+#' (depletion steps are unchanged). Unset or empty means no change.
+#'
 #' @section Index considerations:
 #' The bundled \code{\link{STAR.index}} script uses sjdbOverhang=72 when a GTF
 #' is supplied. This is the length of indexed sequence on either side of a
@@ -369,9 +400,9 @@ STAR.index <- function(arguments, output.dir = paste0(dirname(arguments[1]), "/S
 #' length is not by itself a reason to reject an index.
 #' For small genomes, STAR requires genomeSAindexNbases to be scaled down
 #' (typically floor(min(14, log2(genome length)/2 - 1))). The bundled main-genome
-#' indexing command currently leaves it at STAR's default 14. Check indexing
-#' warnings and use a suitably configured index for yeast or other small
-#' genomes; the alignment wrappers cannot correct an existing index.
+#' indexing command computes this from the genome fasta (since 2026-10-14; earlier
+#' indices of small genomes were built with STAR's default 14 and may be rebuilt
+#' with remake = TRUE). The alignment wrappers cannot correct an existing index.
 #'
 #' @references
 #' \href{https://github.com/alexdobin/STAR/blob/2.7.4a/doc/STARmanual.pdf}{STAR 2.7.4a manual}
@@ -452,6 +483,8 @@ STAR.align.folder <- function(input.dir, output.dir, index.dir,
                               keep.contaminants.type = c("bam", "fastq")[1],
                               keep.unaligned.genome = FALSE,
                               keep.index.in.memory = FALSE,
+                              limit.bam.sort.ram = 30000000000,
+                              bam.sort = "STAR",
                               verbose = TRUE,
                               script.folder = system.file("STAR_Aligner",
                                                           "RNA_Align_pipeline_folder.sh",
@@ -483,7 +516,8 @@ STAR.align.folder <- function(input.dir, output.dir, index.dir,
                               alignment.type, allow.introns, max.cpus,
                               keep.index.in.memory, keep.contaminants,
                               keep.unaligned.genome, star.path, fastp,
-                              base.correction, verbose)
+                              base.correction, verbose, limit.bam.sort.ram,
+                              bam.sort)
   call <- star_shell_command(script.folder,
                             c("-f", path.expand(input.dir), "-p", paired.end,
                               "-i", include.subfolders, "-X", keep.contaminants.type,
@@ -545,6 +579,8 @@ STAR.align.single <- function(file1, file2 = NULL, output.dir, index.dir,
                               resume = NULL, multiQC = FALSE, keep.contaminants = FALSE,
                               keep.unaligned.genome = FALSE,
                               keep.index.in.memory = FALSE,
+                              limit.bam.sort.ram = 30000000000,
+                              bam.sort = "STAR",
                               verbose = TRUE,
                               script.single = system.file("STAR_Aligner",
                                                    "RNA_Align_pipeline.sh",
@@ -562,7 +598,8 @@ STAR.align.single <- function(file1, file2 = NULL, output.dir, index.dir,
                               alignment.type, allow.introns, max.cpus,
                               keep.index.in.memory, keep.contaminants,
                               keep.unaligned.genome, star.path, fastp,
-                              base.correction, verbose)
+                              base.correction, verbose, limit.bam.sort.ram,
+                              bam.sort)
   call <- star_shell_command(script.single,
                             c("-f", path.expand(file1),
                               if (!is.null(file2)) c("-F", path.expand(file2)), args))
@@ -583,7 +620,12 @@ star_alignment_args <- function(output.dir, index.dir, steps, resume,
                                 alignment.type, allow.introns, max.cpus,
                                 keep.index.in.memory, keep.contaminants,
                                 keep.unaligned.genome, star.path, fastp,
-                                base.correction, verbose) {
+                                base.correction, verbose,
+                                limit.bam.sort.ram = 30000000000,
+                                bam.sort = "STAR") {
+  if (!is.character(bam.sort) || length(bam.sort) != 1L ||
+      !bam.sort %in% c("STAR", "Rsamtools"))
+    stop("bam.sort must be \"STAR\" or \"Rsamtools\"")
   keep <- if (is.logical(keep.index.in.memory)) {
     if (keep.index.in.memory) "y" else "n"
   } else keep.index.in.memory
@@ -596,6 +638,8 @@ star_alignment_args <- function(output.dir, index.dir, steps, resume,
     "-u", if (keep.unaligned.genome) "Fastx" else "None",
     if (!is.null(star.path)) c("-S", path.expand(star.path)),
     if (!is.null(fastp)) c("-P", path.expand(fastp)),
+    "-R", format(limit.bam.sort.ram, scientific = FALSE),
+    if (bam.sort == "Rsamtools") c("-O", file.path(R.home("bin"), "Rscript")),
     if (base.correction) "-b", if (!verbose) "-v")
 }
 

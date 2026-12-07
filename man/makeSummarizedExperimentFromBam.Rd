@@ -39,7 +39,7 @@ keep trancript names ("tx") or change to gene names ("gene")}
 
 \item{region}{a character vector (default: "mrna"), make raw count matrices
 of whole mrnas or one of (leaders, cds, trailers).
-Can also be a \code{\link{GRangesList}}, then it uses this region directly.
+Can also be a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}, then it uses this region directly.
 Can then be uORFs or a subset of CDS etc.}
 
 \item{type}{default: "count" (raw counts matrix), alternative is "fpkm",
@@ -61,7 +61,9 @@ will not use weights.}
 matching named variables are found in environment used by experiment
  (see \code{\link{envExp}}) A simple way to make
 sure correct libraries are always loaded. FALSE is faster if data
-is loaded correctly already.}
+is loaded correctly already. With FALSE, a variable is only reused if its
+"filepath", "exp" and "unique_mappers" attributes match the library to
+load, so same-named libraries of another experiment or file are reloaded.}
 
 \item{library.names}{character, default: bamVarName(df). Names to load
 libraries as to environment and names to display in plots.}
@@ -75,7 +77,7 @@ libraries as to environment and names to display in plots.}
 \item{BPPARAM}{how many cores/threads to use? default: BiocParallel::SerialParam()}
 }
 \value{
-a \code{\link{SummarizedExperiment}} object or data.table if
+a \code{\link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}} object or data.table if
 "type" is not "count, with rownames as transcript / gene names.
 }
 \description{

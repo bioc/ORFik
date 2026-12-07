@@ -167,7 +167,7 @@ test_that("mergeLibs defaults to output-folder fallback and leaves no scratch pa
   suppressMessages(ORFik::mergeLibs(df, out_dir = x$output, paths = x$paths,
     lib_names_full = c("a", "b"), filter_target_rows = 4,
     filter_tmpdir = file.path(x$root, "unavailable")))
-  expect_setequal(list.files(x$output), c("all.ofst", "all.ofst.removal_summary.rds"))
+  expect_setequal(list.files(x$output), c("all.ofst", "all.ofst.idx", "all.ofst.removal_summary.rds"))
   summary <- readRDS(file.path(x$output, "all.ofst.removal_summary.rds"))
   expect_true(summary$scratch_fallback_used)
   expect_equal(summary$rows_after, 4)
@@ -261,32 +261,40 @@ test_that("malformed process identities never constitute evidence that an owner 
   }
 })
 
-cache_wait_ready <- function(process, path) {
+cache_wait_ready <- function(process, path, err_file) {
   deadline <- Sys.time() + 45
   while (!file.exists(path) && process$is_alive() && Sys.time() < deadline) Sys.sleep(.05)
-  if (!file.exists(path)) stop("child did not reach the cache checkpoint: ", process$read_all_error())
+  if (!file.exists(path)) {
+    # stderr is redirected to a file (not a pipe), so read the file instead of process$read_all_error()
+    err <- if (file.exists(err_file)) paste(readLines(err_file, warn = FALSE), collapse = "\n") else ""
+    stop("child did not reach the cache checkpoint: ", err)
+  }
 }
 
 test_that("real SIGINT cleans caches and SIGKILL caches are recovered on the next run", {
+  # Real signals to a background R process: timing and process setup depend on the build machine,
+  # so run it only in development checks (devtools::test / NOT_CRAN=true), not on CRAN/Bioconductor builders.
+  testthat::skip_on_cran()
   testthat::skip_if_not_installed("callr")
   testthat::skip_if(Sys.info()[["sysname"]] != "Linux")
-  repo <- system.file(package = "ORFik")
+  libs <- .libPaths()   # the child loads the ORFik under test (R CMD check library), not a source checkout
   x <- cache_setup()
   on.exit(unlink(x$root, recursive = TRUE))
   for (signal in c(2L, 9L)) {
     checkpoint <- file.path(x$root, paste0("ready-", signal, ".rds"))
-    child <- callr::r_bg(function(repo, primary, output, checkpoint) {
-      devtools::load_all(repo, recompile = FALSE)
+    child <- callr::r_bg(function(libs, primary, output, checkpoint) {
+      .libPaths(libs)
+      suppressPackageStartupMessages(requireNamespace("ORFik"))
       ORFik:::.ofst_with_scratch(primary, output, function(scratch) {
         saveRDS(1:10, file.path(scratch, "payload.rds"))
         saveRDS(list(scratch = scratch), checkpoint)
         repeat Sys.sleep(.1)
       })
-    }, args = list(repo, x$primary, x$output, checkpoint),
+    }, args = list(libs, x$primary, x$output, checkpoint),
     stdout = file.path(x$root, paste0("child-", signal, ".log")),
     stderr = file.path(x$root, paste0("child-", signal, ".err")))
     on.exit(if (child$is_alive()) child$kill(), add = TRUE)
-    cache_wait_ready(child, checkpoint)
+    cache_wait_ready(child, checkpoint, file.path(x$root, paste0("child-", signal, ".err")))
     primary_cache <- readRDS(checkpoint)$scratch
     output_cache <- list.dirs(x$output, recursive = FALSE, full.names = TRUE)
     expect_length(output_cache, 1L)

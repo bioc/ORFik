@@ -161,3 +161,58 @@ test_that("bad step order and duplicate output names fail before tools run", {
   expect_error(star_run(f, TRUE, steps = "ge", include.subfolders = "y"), "alignment step failed")
   expect_false(file.exists(f$record))
 })
+
+test_that("limit.bam.sort.ram reaches the real STAR call correctly, default unchanged, large values avoid scientific notation", {
+  for (folder in c(FALSE, TRUE)) {
+    f <- star_fixture()
+    star_run(f, folder, steps = "ge")
+    expect_identical(star_arg(tail(star_calls(f), 1)[[1]], "--limitBAMsortRAM"), "30000000000")
+
+    f2 <- star_fixture()
+    star_run(f2, folder, steps = "ge", limit.bam.sort.ram = 62884790985)
+    expect_identical(star_arg(tail(star_calls(f2), 1)[[1]], "--limitBAMsortRAM"), "62884790985")
+  }
+})
+
+test_that("bam.sort = 'Rsamtools' makes STAR write an unsorted BAM and sorts it to the usual name", {
+  skip_if_not_installed("Rsamtools")
+  bam <- system.file("extdata/Danio_rerio_sample", "ribo-seq.bam", package = "ORFik")
+  for (folder in c(FALSE, TRUE)) {
+    f <- star_fixture()
+    # name-sorted copy = coordinate-unsorted STAR output
+    unsorted <- Rsamtools::sortBam(bam, file.path(f$root, "byname"), byQname = TRUE)
+    withr::local_envvar(c(ORFIK_TEST_BAM = unsorted))
+    star_run(f, folder, steps = "ge", bam.sort = "Rsamtools", limit.bam.sort.ram = 2e9)
+    call <- tail(star_calls(f), 1)[[1]]
+    expect_identical(star_arg(call, "--outSAMtype"), "BAM")
+    expect_true("Unsorted" %in% call$args)
+    expect_false("--limitBAMsortRAM" %in% call$args)
+    aligned <- file.path(f$output, "aligned")
+    expect_false(any(grepl("Aligned\\.out\\.bam$", list.files(aligned))))
+    out <- list.files(aligned, "Aligned\\.sortedByCoord\\.out\\.bam$", full.names = TRUE)
+    expect_length(out, 1)
+    x <- Rsamtools::scanBam(out, param = Rsamtools::ScanBamParam(what = c("rname", "pos")))[[1]]
+    expect_identical(length(x$pos), length(Rsamtools::scanBam(bam, param =
+      Rsamtools::ScanBamParam(what = "pos"))[[1]]$pos))
+    ord <- order(as.integer(x$rname), x$pos, na.last = TRUE)
+    expect_identical(ord, seq_along(ord))
+  }
+  f <- star_fixture()
+  expect_error(star_run(f, FALSE, steps = "ge", bam.sort = "samtools"), "bam.sort must be")
+})
+
+test_that("ORFIK_STAR_EXTRA_ARGS is appended to the genome step only", {
+  f <- star_fixture()
+  withr::local_envvar(ORFIK_STAR_EXTRA_ARGS = NA)
+  star_run(f, steps = "tr-co-ge")
+  default <- star_calls(f)
+  expect_false(any(vapply(default, function(x) "--limitOutSJcollapsed" %in% x$args, TRUE)))
+  withr::local_envvar(ORFIK_STAR_EXTRA_ARGS = " --limitOutSJcollapsed 5000000  --limitOutSJoneRead 2000 ")
+  star_run(f, steps = "tr-co-ge")
+  calls <- star_calls(f)[-seq_along(default)]
+  expect_identical(vapply(calls, `[[`, "", "tool"), c("fastp", "STAR", "STAR"))
+  expect_false("--limitOutSJcollapsed" %in% calls[[2]]$args)
+  ge <- calls[[3]]$args
+  expect_identical(tail(ge, 4), c("--limitOutSJcollapsed", "5000000", "--limitOutSJoneRead", "2000"))
+  expect_identical(head(ge, -4), default[[3]]$args)
+})

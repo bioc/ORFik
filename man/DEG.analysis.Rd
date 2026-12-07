@@ -14,7 +14,8 @@ DEG.analysis(
   pairs = combn.pairs(unlist(df[, target.contrast])),
   as.data.table = TRUE,
   fitType = c("parametric", "local", "mean", "glmGamPoi"),
-  lfcShrinkType = "normal"
+  lfcShrinkType = DEG_lfcShrink_default(),
+  technical.unit = DE_technical_unit(df)
 )
 }
 \arguments{
@@ -62,12 +63,25 @@ cluster together more than the design factor, to verify if you need to set it to
 for the type of fitting of dispersions to the mean intensity.
 See \code{\link{estimateDispersions}} for description.}
 
-\item{lfcShrinkType}{character or NULL. Default "normal", which
-shrinkage to apply to results for low count gene subset.
+\item{lfcShrinkType}{character or NULL. Default "ashr" if the ashr package
+is installed, else "normal" (before ORFik 1.29.27 always "normal").
+Which shrinkage to apply to results for low count gene subset.
 This avoids the problem of extreme fold changes,
- when counts are low. See \link[DESeq2]{lfcShrink}.
+ when counts are low. See \link[DESeq2]{lfcShrink}. NULL: no shrinkage.
+"apeglm" is not supported (it needs coef, ORFik uses contrasts).\cr
+DESeq2 GitHub issue 136: when a design group has >= 7 libraries, DESeq()
+replaces outlier counts, and lfcShrink type "normal" refits the LFCs on the
+original counts while the p-values come from the replaced fit: significant
+genes can get a shrunken LFC of the wrong sign. With DESeq2 < 1.55.1 ORFik
+warns in that case; with DESeq2 >= 1.55.1 it uses
+lfcShrink(useReplaced = TRUE). "ashr" and NULL are not affected.
 A note for DTEG.analysis function: The interaction term (TE),
 is not shrunked as this is not counts, but a ratio.}
+
+\item{technical.unit}{character (one value per library) or a column name of df, default
+\code{DE_technical_unit(df)}: the "Experiment" column (SRA library) when present, else NULL.
+Libraries with the same unit are technical runs of one library and are summed before the
+model (\code{\link{DE_collapse_technical}}). NULL: no collapsing.}
 }
 \value{
 a data.table with columns:
@@ -88,7 +102,8 @@ of WT vs mut1, WT vs mut2 and mut1 vs mut2. \cr
 The respective result categories are defined as:
 (given a user defined p value, shown here as 0.05):\cr
 Significant - p-value adjusted < 0.05 (p-value cutoff decided by the 'p.value' argument)\cr
-\cr The LFC values are shrunken by lfcShrink(type = "normal").\cr \cr
+\cr The LFC values are shrunken by lfcShrink (type "ashr" if the ashr package
+is installed, else "normal", see argument lfcShrinkType).\cr \cr
 Remember that DESeq by default can not
 do global change analysis, it can only find subsets with changes in LFC!
 }
@@ -107,6 +122,8 @@ dt <- DEG.analysis(df.rna)
 Other DifferentialExpression: 
 \code{\link{DEG.plot.static}()},
 \code{\link{DEG_model}()},
+\code{\link{DE_collapse_technical}()},
+\code{\link{DE_technical_unit}()},
 \code{\link{DTEG.plot}()},
 \code{\link{te.table}()},
 \code{\link{te_rna.plot}()}

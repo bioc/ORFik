@@ -109,7 +109,9 @@ coverage_A_and_P <- function(cds_filtered, mrna, reads,
     stop("nrow(dt_all_real) != sum(cds_lengths), did you include 5' UTRs?")
   # A sites
   gene_split_sites <- gene_split_sites_general
-  p_stop_codons <- sort(unlist(lapply(c(1,2,3), function(x) gene_split_sites - x)))
+  # drop the last 3 positions of each gene window (gene_split_sites - 2 .. gene_split_sites); before, - 1..- 3 kept the
+  # last position, so the A site of the stop codon's 3rd nt took the P-site coverage of that same nt
+  p_stop_codons <- sort(unlist(lapply(c(0,1,2), function(x) gene_split_sites - x)))
   dt_all_real_A <- dt_samp[-p_stop_codons,]
   if (nrow(dt_all_real_A) != sum(cds_lengths))
     stop("nrow(dt_all_real_A) != sum(cds_lengths), did you include 3' UTRs?")
@@ -360,7 +362,7 @@ codon_usage_plot <- function(res, score_column = res$relative_to_max_score,
   stopifnot(length(score_column) %in% c(nrow(res), 1))
   type <- NULL # avoid bioccheck error
   font <- element_text()
-  if (monospace_font)  font <- element_text(family = "monospace")
+  if (monospace_font)  font <- element_text(family = "mono")
   if (ignore_start_stop_codons) {
     start_stop_index <- grep("\\*|#", res$seqs, invert = TRUE)
     res <- res[start_stop_index,]
@@ -583,8 +585,8 @@ codon_dotplot <- function(dt, codon_score = "percentage",
 
 theme_codon_plot <- function(plot) {
   plot + theme_bw() +
-    theme(axis.title = element_text(family = "monospace", size = 14, face = "bold"),
-          axis.text = element_text(family = "monospace", size = 10),
+    theme(axis.title = element_text(family = "mono", size = 14, face = "bold"),
+          axis.text = element_text(family = "mono", size = 10),
           strip.background = element_blank(),
           strip.text = element_text(size = 9, face = "bold"),
           strip.placement = "inside",

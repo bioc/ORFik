@@ -4,3 +4,7 @@
 ^Meta$
 ^AGENTS\.md$
 ^.*\.BiocCheck$
+
+^benchmark$
+^LICENSE\.md$
+^\.git$

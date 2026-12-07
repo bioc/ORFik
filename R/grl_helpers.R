@@ -10,7 +10,7 @@ downstreamN <- function(grl, firstN = 150L) {
 }
 
 #' Get total widths per GRangesList group
-#' @param grl a \code{\link{GRangesList}}
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @param keep.names a boolean, keep names or not, default: (TRUE)
 #' @return an integer vector (named/unnamed) of widths
 #' @export
@@ -31,15 +31,16 @@ widthPerGroup <- function(grl, keep.names = TRUE) {
   } else grl@unlistData@width
   partition_ends <- end(grl@partitioning)
   previous_ends <- c(0L, head(partition_ends, -1L))
-  cumsum_widths <- c(0L, cumsum(widths_raw))
-  res <- cumsum_widths[partition_ends + 1L] - cumsum_widths[previous_ends + 1L]
+  # double cumsum: the total width of all groups can exceed .Machine$integer.max
+  cumsum_widths <- c(0, cumsum(as.numeric(widths_raw)))
+  res <- as.integer(cumsum_widths[partition_ends + 1L] - cumsum_widths[previous_ends + 1L])
   if (keep.names) {
     names(res) <- names(grl)
   }
   return(res)
 }
 #' Get first seqname per GRangesList group
-#' @param grl a \code{\link{GRangesList}}
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @param keep.names a boolean, keep names or not, default: (TRUE)
 #' @importFrom IRanges heads
 #' @return a character vector or Rle of seqnames(if seqnames == T)
@@ -57,13 +58,20 @@ widthPerGroup <- function(grl, keep.names = TRUE) {
 seqnamesPerGroup <- function(grl, keep.names = TRUE) {
   validGRL(class(grl))
   if (!keep.names) {
-    return(as.character(grl@unlistData@seqnames)[grl@partitioning@end])
+    positions <- grl@partitioning@end
+    ng <- length(positions)
+    ne <- if (ng) positions[ng] else 0L
+    # Rle extraction has fixed overhead; avoid expanding large exon vectors
+    # only when there are substantially fewer transcript groups than exons.
+    if (ne > 65536L && ne > 32 * ng)
+      return(as.character(grl@unlistData@seqnames[positions]))
+    return(as.character(grl@unlistData@seqnames)[positions])
   }
   return(grl@unlistData@seqnames[grl@partitioning@end])
 }
 
 #' Get first strand per GRangesList group
-#' @param grl a \code{\link{GRangesList}}
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @param keep.names a boolean, keep names or not, default: (TRUE)
 #' @return a vector named/unnamed of characters
 #' @importFrom IRanges heads
@@ -81,11 +89,34 @@ seqnamesPerGroup <- function(grl, keep.names = TRUE) {
 strandPerGroup <- function(grl, keep.names = TRUE) {
   validGRL(class(grl))
   if (!keep.names) {
-    return(as.character(grl@unlistData@strand)[grl@partitioning@end])
+    positions <- grl@partitioning@end
+    ng <- length(positions)
+    ne <- if (ng) positions[ng] else 0L
+    if (ne > 65536L && ne > 32 * ng)
+      return(as.character(grl@unlistData@strand[positions]))
+    return(as.character(grl@unlistData@strand)[positions])
   }
   return(grl@unlistData@strand[grl@partitioning@end])
 }
 
+
+#' as.data.table for GRanges / GRangesList, without range names
+#'
+#' GenomicRanges >= 1.65.2 (Bioconductor 3.24) puts \code{names(x)} of a
+#' GRanges (also the inner names of a GRangesList) into a "names" column of
+#' \code{as.data.frame(x)}, before they were row names, which
+#' \code{as.data.table} dropped. A "names" meta column then appears twice.
+#' This helper drops the range names first, so the result is the same on old
+#' and new Bioconductor.
+#' @param x a GRanges or GRangesList
+#' @return a data.table
+#' @keywords internal
+grDT <- function(x) {
+  if (is(x, "CompressedList")) {
+    names(x@unlistData) <- NULL
+  } else if (!is.null(names(x))) names(x) <- NULL
+  as.data.table(x)
+}
 
 #' Sort a GRangesList, helper.
 #'
@@ -94,7 +125,7 @@ strandPerGroup <- function(grl, keep.names = TRUE) {
 #' Normally not used directly.
 #' Groups first each group, then either decreasing or increasing
 #' (on starts if byStarts == T, on ends if byStarts == F)
-#' @param grl a \code{\link{GRangesList}}
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @param decreasing should the first in each group have max(start(group))
 #'   ->T or min-> default(F) ?
 #' @param byStarts a logical T, should it order by starts or ends F.
@@ -105,7 +136,7 @@ strandPerGroup <- function(grl, keep.names = TRUE) {
 gSort <- function(grl, decreasing = FALSE, byStarts = TRUE) {
   if (length(grl) == 0) return(GRangesList())
 
-  DT <- as.data.table(grl)
+  DT <- grDT(grl)
   DT$group_name <- NULL
   group <- NULL # for not getting warning
   if (decreasing) {
@@ -141,13 +172,13 @@ gSort <- function(grl, decreasing = FALSE, byStarts = TRUE) {
 #' Sort a GRangesList
 #'
 #' A faster, more versatile reimplementation of
-#' \code{\link{sort.GenomicRanges}} for GRangesList,
+#' \code{\link[GenomicRanges:GenomicRanges-comparison]{sort.GenomicRanges}} for GRangesList,
 #' needed since the original works poorly for more than 10k groups.
 #' This function sorts each group, where "+" strands are
 #' increasing by starts and "-" strands are decreasing by ends.
 #'
 #' Note: will not work if groups have equal names.
-#' @param grl a \code{\link{GRangesList}}
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @param ignore.strand a boolean, (default FALSE): should minus strands be
 #' sorted from highest to lowest ends. If TRUE: from lowest to highest ends.
 #' @param quick.rev default: FALSE, if TRUE, given that you know all ranges are
@@ -185,9 +216,9 @@ sortPerGroup <- function(grl, ignore.strand = FALSE, quick.rev = FALSE){
 #'
 #' Reverse minus strand per group in a GRangesList
 #' Only reverse if minus strand is in increasing order
-#' @param grl a \code{\link{GRangesList}}
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @param onlyIfIncreasing logical, default (TRUE), only reverse if decreasing
-#' @return a \code{\link{GRangesList}}
+#' @return a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @keywords internal
 reverseMinusStrandPerGroup <- function(grl, onlyIfIncreasing = TRUE) {
   minus <- !strandBool(grl)
@@ -205,7 +236,7 @@ reverseMinusStrandPerGroup <- function(grl, onlyIfIncreasing = TRUE) {
 #' Get first exon per GRangesList group
 #'
 #' grl must be sorted, call ORFik:::sortPerGroup if needed
-#' @param grl a \code{\link{GRangesList}}
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @return a GRangesList of the first exon per group
 #' @importFrom IRanges heads
 #' @export
@@ -227,7 +258,7 @@ firstExonPerGroup <- function(grl) {
 #' Get last exon per GRangesList group
 #'
 #' grl must be sorted, call ORFik:::sortPerGroup if needed
-#' @param grl a \code{\link{GRangesList}}
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @return a GRangesList of the last exon per group
 #' @importFrom IRanges tails
 #' @export
@@ -249,7 +280,7 @@ lastExonPerGroup <- function(grl) {
 #' Get first start per granges group
 #'
 #' grl must be sorted, call ORFik:::sortPerGroup if needed
-#' @param grl a \code{\link{GRangesList}}
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @param keep.names a boolean, keep names or not, default: (TRUE)
 #' @return a Rle(keep.names = TRUE), or integer vector(FALSE)
 #' @export
@@ -275,7 +306,7 @@ firstStartPerGroup <- function(grl, keep.names = TRUE) {
 #' Get first end per granges group
 #'
 #' grl must be sorted, call ORFik:::sortPerGroup if needed
-#' @param grl a \code{\link{GRangesList}}
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @param keep.names a boolean, keep names or not, default: (TRUE)
 #' @return a Rle(keep.names = T), or integer vector(F)
 #' @export
@@ -299,7 +330,7 @@ firstEndPerGroup <- function(grl, keep.names = TRUE) {
 
 
 #' Get last end per granges group
-#' @param grl a \code{\link{GRangesList}}
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @param keep.names a boolean, keep names or not, default: (TRUE)
 #' @return a Rle(keep.names = T), or integer vector(F)
 #' @export
@@ -323,7 +354,7 @@ lastExonEndPerGroup <- function(grl,keep.names = TRUE) {
 
 
 #' Get last start per granges group
-#' @param grl a \code{\link{GRangesList}}
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @param keep.names a boolean, keep names or not, default: (TRUE)
 #' @return a Rle(keep.names = T), or integer vector(F)
 #' @export
@@ -350,7 +381,7 @@ lastExonStartPerGroup <- function(grl, keep.names = TRUE) {
 #'
 #' Can also be used generaly to get number of GRanges object
 #'  per GRangesList group
-#' @param grl a \code{\link{GRangesList}}
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @param keep.names a logical, keep names or not, default: (TRUE)
 #' @return an integer vector of counts
 #' @export
@@ -434,7 +465,7 @@ unlistGrl <- function(grl) {
 
 #' Removes meta columns
 #'
-#' @param grl a \code{\link{GRangesList}} or GRanges object
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}} or GRanges object
 #' @return same type and structure as input without meta columns
 #' @keywords internal
 removeMetaCols <- function(grl) {
@@ -464,7 +495,7 @@ removeMetaCols <- function(grl) {
 #' "1:14598834-14598914:+"\cr
 #' Multi-exon format (exon separator: ';'):\cr
 #' "1:15210514-15210562:+;1:15214895-15215025:+"
-#' @param x A \code{\link{GRangesList}}
+#' @param x A \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @param ... Not used for now, to preserve generic requirement
 #' @return a character vector, 1 element per element in GRangesList
 #' @export
@@ -526,9 +557,9 @@ revElementsF <- function(x) {
 #' coverageByTranscript with weights
 #'
 #' Extends the function with weights,
-#' see \code{\link{coverageByTranscript}} for original function.
-#' @param x reads (\code{\link{GRanges}}, \code{\link{GAlignments}})
-#' @param transcripts \code{\link{GRangesList}}
+#' see \code{\link[GenomicFeatures]{coverageByTranscript}} for original function.
+#' @param x reads (\code{\link[GenomicRanges:GRanges-class]{GRanges}}, \code{\link[GenomicAlignments:GAlignments-class]{GAlignments}})
+#' @param transcripts \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @param ignore.strand a logical (default: FALSE)
 #' @param weight a vector (default: 1L), if single number applies for all,
 #' else it must be the string name of a defined meta column in "x",
@@ -541,7 +572,7 @@ revElementsF <- function(x) {
 #' @importFrom S4Vectors wmsg isTRUEorFALSE
 #' @importFrom GenomicFeatures exonsBy
 #' @return Integer Rle of coverage, 1 per transcript
-coverageByTranscriptW <- function (x, transcripts, ignore.strand = FALSE,
+coverageByTranscriptW <- function (x, transcripts, ignore.strand = identical(attr(x, "rna_strand"), "unstranded"),
                                     weight = 1L, seqinfo.x.is.correct = FALSE) {
   if (!is(transcripts, "GRangesList")) {
     transcripts <- try(exonsBy(transcripts, by = "tx", use.names = TRUE),
@@ -569,11 +600,11 @@ Views_fast <- function(cvg, uex, uex_subset = seq_along(uex)) {
 #' coverageByTranscript with coverage input
 #'
 #' Extends the function with direct genome coverage input,
-#' see \code{\link{coverageByTranscript}} for original function.
+#' see \code{\link[GenomicFeatures]{coverageByTranscript}} for original function.
 #' @param x a covRle (one RleList for each strand in object),
 #'  must have defined and correct
 #' seqlengths in its SeqInfo object.
-#' @param transcripts \code{\link{GRangesList}}
+#' @param transcripts \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}
 #' @param ignore.strand a logical (default: length(x) == 1)
 #' @importFrom S4Vectors wmsg isTRUEorFALSE List
 #' @importFrom GenomicFeatures exonsBy
@@ -757,36 +788,105 @@ coverageByTranscriptFST <- function(grl, fst_index, columns = NULL) {
   input_chromosomes <- as.character(unique(unlist(seqnames(grl), use.names = FALSE)))
   stopifnot(all(input_chromosomes %in% valid_chromosomes))
 
-  # Find page files needed per grl
-  tiles_all <- lapply(grl, function(gr) {
-    dt <-  index[chr %in% unique(as.character(seqnames(gr))),]
-    setkey(dt, start, end)
-    query <- as.data.table(ranges(gr))[, c(1,2), with = FALSE]
-    setnames(query, c("start", "end"))
-    query[, query_id := .I]  # optional: track which query range matched
-    setkey(query, start, end)
-    res <- foverlaps(dt, query, nomatch = 0)
-
-    res[, start_segment := pmax(start - i.start + 1, 1)]
-    res[, end_segment := pmin(end - i.start + 1, i.end - i.start + 1)]
-    res[, strand := as.character(strand(gr)[query_id])]
-    res[, file := ifelse(strand == "+", file_forward, file_reverse)]
-    res[order(query_id),][]
-  })
-
-  # Read data from appropriate files using offset
-  results <- lapply(tiles_all, function(tiles) {
-    fst::threads_fst(5, reset_after_fork = FALSE)
-    return(rbindlist(lapply(data.table::transpose(tiles[, .(start_segment, end_segment, file, strand)]), function(x) {
-      d <- read_fst(x[3], columns,
-                    from = as.numeric(format(x[1], scientific=FALSE)),
-                    to = as.numeric(format(x[2], scientific=FALSE)),
-                    as.data.table = TRUE)
-      if (x[4] == "-") d <- d[rev(seq.int(nrow(d))),]
-      return(d)
-    })))
-  })
+  # One chromosome-aware page/exon join for the whole input, rather than one
+  # join per transcript. Preserve input exon order and page order within exons.
+  gr <- unlist(grl, use.names = FALSE)
+  query <- data.table(chr = as.character(seqnames(gr)), start = start(gr),
+    end = end(gr), query_id = seq_along(gr),
+    transcript_id = rep(seq_along(grl), lengths(grl)),
+    strand = as.character(strand(gr)))
+  if (!nrow(query)) {
+    results <- lapply(seq_along(grl), function(i) data.table())
+    names(results) <- names(grl)
+    return(results)
+  }
+  setkey(query, chr, start, end)
+  tiles <- data.table::foverlaps(index, query,
+                                by.x = c("chr", "start", "end"), nomatch = 0L)
+  tiles[, start_segment := pmax(start - i.start + 1, 1)]
+  tiles[, end_segment := pmin(end - i.start + 1, i.end - i.start + 1)]
+  tiles[, file := ifelse(strand == "+", file_forward, file_reverse)]
+  setorder(tiles, transcript_id, query_id, i.start, i.end)
+  fst::threads_fst(5, reset_after_fork = FALSE)
+  if (.fst_multi_range_available()) {
+    results <- .coverage_fst_read_multirange(tiles, columns, length(grl))
+  } else {
+    groups <- split(seq_len(nrow(tiles)), factor(tiles$transcript_id,
+                                               levels = seq_along(grl)))
+    pieces <- .coverage_fst_read_tiles(tiles, columns)
+    results <- lapply(groups, function(rows) rbindlist(pieces[rows]))
+  }
+  names(results) <- names(grl)
   return(results)
+}
+
+# TRUE if fst::read_fst accepts several from/to intervals (fst fork >= 0.9.9.9004)
+.fst_multi_range_available <- function() {
+  "merge_gap" %in% names(formals(fst::read_fst))
+}
+
+# One multi-range read_fst() per page file (all exon slices of the query in that file, merged
+# into physical reads in C++), then one vectorised permutation (minus-strand exons reversed,
+# pieces ordered by transcript, exon, page) and one row split per transcript. Same result as
+# .coverage_fst_read_tiles() + rbindlist; 1.8-1.9x faster for multi-transcript queries.
+.coverage_fst_read_multirange <- function(tiles, columns, n_transcripts) {
+  n <- tiles$end_segment - tiles$start_segment + 1L
+  out_pos <- cumsum(n) - n                       # tiles are ordered by transcript, exon, page
+  parts <- lapply(split(seq_len(nrow(tiles)), tiles$file), function(rows) {
+    d <- read_fst(tiles$file[rows[1L]], columns, from = tiles$start_segment[rows],
+                  to = tiles$end_segment[rows], as.data.table = TRUE)
+    nr <- n[rows]
+    within <- sequence(nr)
+    base <- rep(cumsum(nr) - nr, nr)
+    minus <- rep(tiles$strand[rows] == "-", nr)
+    perm <- base + ifelse(minus, rep(nr, nr) - within + 1L, within)
+    list(d = d[perm], dest = rep(out_pos[rows], nr) + within)
+  })
+  all_d <- rbindlist(lapply(parts, `[[`, "d"))
+  all_d <- all_d[order(unlist(lapply(parts, `[[`, "dest"), use.names = FALSE))]
+  lens <- tabulate(rep(tiles$transcript_id, n), nbins = n_transcripts)
+  starts <- cumsum(lens) - lens
+  lapply(seq_len(n_transcripts), function(i)
+    if (lens[i]) all_d[starts[i] + seq_len(lens[i])] else data.table())
+}
+
+# Read overlapping/nearby exon slices together. Added gap rows are bounded by
+# an 8-fold amplification and 8,192-row span; longer individual exons retain
+# their original read size. Nothing is cached between calls, so index/page
+# replacements remain visible. Each output slice is an independent data.table.
+.coverage_fst_read_tiles <- function(tiles, columns) {
+  pieces <- vector("list", nrow(tiles))
+  read_block <- function(rows) {
+    first <- min(tiles$start_segment[rows])
+    last <- max(tiles$end_segment[rows])
+    d <- read_fst(tiles$file[rows[1L]], columns, from = first, to = last,
+                  as.data.table = TRUE)
+    for (i in rows) {
+      offsets <- seq.int(tiles$start_segment[i] - first + 1L,
+                         tiles$end_segment[i] - first + 1L)
+      if (tiles$strand[i] == "-") offsets <- rev(offsets)
+      pieces[[i]] <<- d[offsets]
+    }
+  }
+  for (file in unique(tiles$file)) {
+    rows <- which(tiles$file == file)
+    rows <- rows[order(tiles$start_segment[rows], tiles$end_segment[rows])]
+    block <- integer(); first <- last <- total <- 0
+    for (i in rows) {
+      s <- tiles$start_segment[i]; e <- tiles$end_segment[i]
+      span <- max(last, e) - first + 1L
+      if (length(block) && (span > 8192L || span > 8 * (total + e - s + 1L))) {
+        read_block(block)
+        block <- integer()
+      }
+      if (!length(block)) { first <- s; last <- e; total <- 0 }
+      block <- c(block, i)
+      last <- max(last, e)
+      total <- total + e - s + 1L
+    }
+    if (length(block)) read_block(block)
+  }
+  pieces
 }
 
 #' Get names of GRangesList

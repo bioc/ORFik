@@ -151,6 +151,25 @@ collapse.by.scores <- function(x) {
 #' columns, if present, are updated. Other metadata remains part of the merge
 #' key. Clip-only CIGARs that would become empty are rejected. Do not enable
 #' this for outputs that must retain original read lengths or clipping QC.
+#' A single input file that already has per-library score columns (a merged
+#' file written with keep_all_scores = TRUE) keeps them: every score column is
+#' summed over the rows that become identical, and the file's columns are
+#' returned as they are (see \code{\link{ofst_remove_softclips_file}}).
+#' @param filter_method character, default "position". How an over-target
+#' merge is reduced. "position" (old behaviour): discard whole chromosome/start
+#' positions, lowest pooled score first. "fold": group rows by their strand-aware
+#' 5' end (seqnames, strand, start on the plus strand / alignment end on the minus
+#' strand, from the CIGAR reference width or an end column) and fold the lowest
+#' scoring non-dominant rows into the highest scoring row of the same 5' end:
+#' their scores (and per-library scores) are added to it, so no reads are lost
+#' and every read keeps its 5' end and strand; folded reads take the dominant
+#' row's CIGAR (end, splices, indels; on the minus strand its leftmost start).
+#' If folding every non-dominant row is not enough, the folded rows with the
+#' lowest scores are removed (\code{max_filter_score} applies to that step only).
+#' Combine with \code{remove_softclips = TRUE} (applied first, when inputs are
+#' read) to collapse soft-clip variants without moving any read.
+#' The removal summary then reports rows_folded, score_moved and
+#' rows_removed_fallback.
 #' @param allow_filtering logical, default TRUE. If the distinct merged rows
 #' exceed \code{filter_target_rows}, discard whole chromosome/start positions,
 #' lowest pooled score first. FALSE aborts without returning a filtered result.
@@ -193,6 +212,22 @@ collapse.by.scores <- function(x) {
 #' it includes filesystem cache. Diagnostic messages show the estimates.
 #' FALSE skips memory estimation entirely and honors \code{filter_chunk_rows}.
 #' Neither mode guarantees the merge fits RAM; reduce the row budget if needed.
+#' @param base character path or NULL (default). Incremental pooled merge: an
+#' existing merged OFST file (e.g. the current master "all.ofst", sorted with
+#' unique keys, as written by this function) whose scores the inputs are added
+#' to. The base is not re-grouped: each chromosome unit of the inputs is merged
+#' into the base block with one linear pass, so adding a few inputs to a large
+#' master reads the master once instead of re-merging all its original inputs.
+#' The result equals a full merge of the base's inputs plus the new inputs.
+#' Requires \code{keep_all_scores = FALSE}, \code{sort = TRUE}, chromosome-sorted
+#' inputs and no soft-clip removal; never filters (aborts instead).
+#' @param subtract character paths or NULL (default). Inputs whose scores are
+#' subtracted from \code{base} before adding new inputs. Subtraction requires
+#' verified provenance from a lossless \code{mergeLibs} merge. Each subtract
+#' path must be a unique, unchanged input at its recorded path and must differ
+#' from the base and all added paths. Scores must be finite and non-negative;
+#' subtraction aborts if a base score would become negative. Rows whose final
+#' score is zero are dropped. Use the OFST store for in-place replacements.
 #' @details Chromosome and strand columns may be character or factor, including
 #' different factor levels in different files. Factors are retained internally
 #' to reduce memory use. Coordinates must be integer-valued and fit in a 32-bit
@@ -246,7 +281,8 @@ ofst_merge <- function(file_paths,
                        filter_seed = 1L, max_filter_score = Inf,
                        filter_chunk_rows = 5e6, filter_tmpdir = tempdir(),
                        filter_fallback_dir = NULL, filter_input_summary = FALSE,
-                       filter_auto_memory = FALSE, remove_softclips = FALSE) {
+                       filter_auto_memory = FALSE, remove_softclips = FALSE,
+                       base = NULL, subtract = NULL, filter_method = "position") {
   restore_rng <- .ofst_rng_restore()
   on.exit(restore_rng(), add = TRUE)
   if (!is.character(file_paths) || !is.null(dim(file_paths)) || !length(file_paths) ||
@@ -267,8 +303,39 @@ ofst_merge <- function(file_paths,
   .ofst_filter_controls(allow_filtering, filter_target_rows, filter_seed,
                         max_filter_score, filter_chunk_rows, filter_tmpdir, filter_fallback_dir, filter_input_summary,
                         filter_auto_memory)
+  .ofst_check_filter_method(filter_method)
   .plan_splits(0, limit = dt_max_index_size, max_splits = max_splits)
-  columns <- .validate_schema(file_paths)
+  # Pooled output: inputs with and without an all-1 width column (P-site files since 2026-09) merge on every path
+  # (sorted, general and filtered); a width present in only some inputs is not a key and is dropped (verified all 1).
+  # Per-library output (keep_all_scores) keeps the strict identical-columns rule.
+  sorted_path <- !keep_all_scores && sort && !remove_softclips
+  optional <- if (!keep_all_scores) "width" else character()
+  # One merged file with per-library score columns (keep_all_scores = TRUE output) + remove_softclips: strip and
+  # group-sum every score column, keeping the file's columns (lib_names / keep_all_scores do not apply).
+  if (remove_softclips && length(file_paths) == 1L && is.null(base) && is.null(subtract) &&
+      fst::metadata_fst(file_paths)$nrOfRows > 0) {
+    head_row <- fst::read_fst(file_paths, from = 1, to = 1)
+    numeric_cols <- names(head_row)[vapply(head_row, is.numeric, logical(1))]
+    if (length(setdiff(numeric_cols, c(.ofst_softclip_key_columns, "score")))) {
+      message("OFST merge: one input with per-library score columns; removing soft clips and summing every score column.")
+      dt <- .normalize_dt(fst::read_fst(file_paths, as.data.table = TRUE))
+      dt <- .ofst_strip_collapse(dt, sort = sort)
+      return(.ofst_finalize(dt))
+    }
+  }
+  if (!is.null(base) || !is.null(subtract))
+    return(.ofst_merge_incremental(file_paths, base, subtract, keepCigar, sorted_path,
+                                   optional, filter_target_rows))
+  columns <- .validate_schema(file_paths, optional = optional)
+  drop_cols <- .ofst_mixed_columns(file_paths, optional)
+  if (sorted_path) {
+    keys <- setdiff(columns, c("score", if (!keepCigar) c("cigar", "cigar1", "cigar2")))
+    if (length(keys) && keys[1L] == "seqnames" && "score" %in% columns) {
+      dt <- .ofst_merge_sorted(file_paths, keys, filter_target_rows = filter_target_rows)
+      if (!is.null(dt)) return(.ofst_finalize(dt))
+      message("OFST merge: inputs not chromosome sorted (or too large per chromosome); using the general merge.")
+    }
+  }
   if (remove_softclips)
     message("OFST merge: removing soft clips before duplicate collapse; reference coordinates and input files are unchanged.")
   if (keep_all_scores && (anyDuplicated(lib_names) || any(lib_names %in% columns)))
@@ -281,11 +348,11 @@ ofst_merge <- function(file_paths,
                      filter_seed = filter_seed, max_filter_score = max_filter_score,
                      filter_chunk_rows = filter_chunk_rows, filter_tmpdir = filter_tmpdir,
                      filter_fallback_dir = filter_fallback_dir, filter_input_summary = filter_input_summary,
-                     filter_auto_memory = filter_auto_memory, remove_softclips = remove_softclips)
+                     filter_auto_memory = filter_auto_memory, remove_softclips = remove_softclips,
+                     filter_method = filter_method)
     # Every original input participates in one global decision. Never filter
     # first-round chunks independently, even when their raw row sum is large.
-    keys <- setdiff(fst::metadata_fst(file_paths[1L])$columnNames,
-                    c("score", if (!keepCigar) "cigar"))
+    keys <- setdiff(columns, c("score", if (!keepCigar) "cigar"))   # common columns (a mixed width is not a key)
     dt <- .ofst_merge_filtered(file_paths, lib_names, row_numbers, keys,
                                keep_all_scores, controls)
     if (sort) .ofst_sort(dt, setdiff(names(dt), "score"))
@@ -305,7 +372,7 @@ ofst_merge <- function(file_paths,
   merge_chunk <- function(g) {
     message("- Merging chunk ", g, "/", length(file_paths_split))
     .ofst_merge_lossless(
-      .read_fst_list(file_paths_split[[g]], remove_softclips = remove_softclips),
+      .read_fst_list(file_paths_split[[g]], remove_softclips = remove_softclips, drop_cols = drop_cols),
       lib_names = lib_names_split[[g]],
       keep_all_scores = keep_all_scores,
       keepCigar = keepCigar,
@@ -335,6 +402,47 @@ ofst_merge <- function(file_paths,
   .ofst_finalize(dt)
 }
 
+# ofst_merge(base = , subtract = ): incremental pooled merge on the sorted path only.
+.ofst_merge_incremental <- function(file_paths, base, subtract, keepCigar, sorted_path,
+                                    optional, filter_target_rows) {
+  check_paths <- function(x, what, n = NULL) {
+    if (!is.character(x) || !is.null(dim(x)) || anyNA(x) || any(!nzchar(x)) ||
+        (!is.null(n) && length(x) != n))
+      .ofst_abort(what, " must be ", if (!is.null(n)) "one " else "", "non-empty path", if (is.null(n)) "s" else "", ".")
+    bad <- x[!file.exists(x) | dir.exists(x)]
+    if (length(bad)) .ofst_abort(what, " files do not exist: ", paste(bad, collapse = ", "))
+  }
+  if (!is.null(base)) check_paths(base, "base", 1L)
+  if (!is.null(subtract)) check_paths(subtract, "subtract")
+  if (!sorted_path)
+    .ofst_abort("base/subtract (incremental merge) need keep_all_scores = FALSE, sort = TRUE and remove_softclips = FALSE.")
+  if (length(subtract)) {
+    if (is.null(base)) .ofst_abort("subtract requires a base.")
+    added <- .ofst_merge_file_snapshot(file_paths)
+    removed <- .ofst_merge_file_snapshot(subtract)
+    base_snapshot <- .ofst_merge_file_snapshot(base)
+    settings <- list(keepCigar = keepCigar, sort = TRUE, remove_softclips = FALSE)
+    base_inputs <- .ofst_merge_base_inputs(base_snapshot, settings)
+    .ofst_merge_check_subtract(added, base_snapshot, removed, base_inputs)
+  }
+  inputs <- c(file_paths, subtract)
+  columns <- .validate_schema(c(inputs, base), optional = optional)
+  keys <- setdiff(columns, c("score", if (!keepCigar) c("cigar", "cigar1", "cigar2")))
+  if (!length(keys) || keys[1L] != "seqnames" || !"score" %in% columns)
+    .ofst_abort("incremental merge needs a seqnames key column first and a score column.")
+  dt <- .ofst_merge_sorted(inputs, keys, filter_target_rows = filter_target_rows, base = base,
+                           subtract = rep(c(FALSE, TRUE), c(length(file_paths), length(subtract))))
+  if (is.null(dt))
+    .ofst_abort("incremental merge (base/subtract) needs every input and the base to hold each chromosome as one ",
+                "contiguous row block, and units below 2^31 rows; merge all original inputs instead.")
+  if (length(subtract)) {
+    .ofst_merge_check_snapshot(added, file_paths)
+    .ofst_merge_check_snapshot(removed, subtract)
+    .ofst_merge_check_snapshot(base_snapshot, base)
+  }
+  .ofst_finalize(dt)
+}
+
 .ofst_finalize <- function(dt) {
   # Make seqnames and strand factor
   # Match the public output's factor levels without expanding N character
@@ -355,9 +463,9 @@ ofst_merge <- function(file_paths,
   lv <- levels(x)
   # A range check avoids allocating several N-row logical masks on every
   # ordinary factor. Only malformed inputs need the slower repair path.
-  bounds <- suppressWarnings(range(as.integer(x), na.rm = TRUE))
+  codes <- as.integer(x)
+  bounds <- if (length(codes) && !all(is.na(codes))) c(min(codes, na.rm = TRUE), max(codes, na.rm = TRUE)) else c(1L, 1L)
   if (bounds[1L] < 1L || bounds[2L] > length(lv) || anyNA(lv) || anyDuplicated(lv)) {
-    codes <- as.integer(x)
     codes[is.na(codes) | codes < 1L | codes > length(lv)] <- NA_integer_
     return(factor(lv[codes]))
   }
@@ -405,8 +513,10 @@ ofst_merge <- function(file_paths,
 
 .normalize_dt <- function(d) {
   .validate_ofst_table(d)
-  for (col in c("seqnames", "strand"))
-    data.table::set(d, j = col, value = .ofst_factor(d[[col]], col))
+  for (col in c("seqnames", "strand")) {
+    x <- .ofst_factor(d[[col]], col)
+    if (!identical(x, d[[col]])) data.table::set(d, j = col, value = x)   # avoid copying unchanged columns
+  }
   strand_levels <- levels(d$strand)
   used <- tabulate(d$strand, nbins = length(strand_levels)) > 0L
   if (any(!strand_levels[used] %in% c("+", "-", "*")))
@@ -427,19 +537,45 @@ ofst_merge <- function(file_paths,
   d
 }
 
-.read_fst_list <- function(paths, remove_softclips = FALSE) {
+.read_fst_list <- function(paths, remove_softclips = FALSE, drop_cols = character()) {
   lapply(paths, function(x) tryCatch(
     {
       d <- .normalize_dt(fst::read_fst(x, as.data.table = TRUE))
+      d <- .ofst_drop_unit_columns(d, drop_cols, x)
       if (remove_softclips) d <- .ofst_remove_softclips(d)
       d
     },
     error = function(e) stop("Invalid OFST file '", x, "': ", conditionMessage(e), call. = FALSE)))
 }
 
-.validate_schema <- function(paths) {
+# Columns of `optional` present in some but not all inputs
+.ofst_mixed_columns <- function(paths, optional) {
+  if (!length(optional)) return(character())
+  schemas <- lapply(paths, function(x) fst::metadata_fst(x)$columnNames)
+  present <- vapply(optional, function(o) sum(vapply(schemas, function(s) o %in% s, logical(1))), numeric(1))
+  optional[present > 0 & present < length(schemas)]
+}
+
+# Drop columns that only some inputs have; they must be constant 1 (P-site width), else merging would collapse distinct reads
+.ofst_drop_unit_columns <- function(d, cols, path) {
+  for (col in intersect(cols, names(d))) {
+    if (any(d[[col]] != 1L, na.rm = TRUE))
+      .ofst_abort("column '", col, "' is present in only some inputs and is not all 1 in '", path,
+                  "'; it cannot be dropped for merging.")
+    data.table::set(d, j = col, value = NULL)
+  }
+  d
+}
+
+.validate_schema <- function(paths, optional = character()) {
+  # optional: columns allowed to be present in only some inputs (returned columns exclude them then)
   schemas <- lapply(paths, function(x) tryCatch(fst::metadata_fst(x)$columnNames,
     error = function(e) .ofst_abort("cannot inspect OFST file '", x, "': ", conditionMessage(e))))
+  if (length(optional)) {
+    present <- vapply(optional, function(o) sum(vapply(schemas, function(s) o %in% s, logical(1))), numeric(1))
+    mixed <- optional[present > 0 & present < length(schemas)]
+    if (length(mixed)) schemas <- lapply(schemas, setdiff, mixed)
+  }
   for (i in seq_along(schemas)) {
     if (anyDuplicated(schemas[[i]])) .ofst_abort("duplicate column names in '", paths[i], "'.")
     if (!setequal(schemas[[1L]], schemas[[i]]))
@@ -687,7 +823,7 @@ setMethod("collapseDuplicatedReads", "GAlignments",
   dt <- data.table(seqnames = factor(seqnames(x)),
                    start = start(ranges(x)),
                    cigar = cigar(x),
-                   strand = factor(strand(x)), levels = c("+", "-", "*"))
+                   strand = factor(strand(x), levels = c("+", "-", "*")))
   if (reuse.score.column & ("score" %in% colnames(mcols(x)))) { # reuse
     dt[, score := mcols(x)$score]
     dt <- dt[, .(score = sum(score)), .(seqnames, start, cigar, strand)]

@@ -24,11 +24,15 @@ detectRibosomeShifts(
   heatmap = FALSE,
   must.be.periodic = TRUE,
   strict.fft = TRUE,
-  verbose = FALSE
+  verbose = FALSE,
+  check.shifts = TRUE,
+  plausible.offsets = shift_plausible_offsets(),
+  cds.frame = TRUE,
+  frame.only = FALSE
 )
 }
 \arguments{
-\item{footprints}{\code{\link{GAlignments}} object of RiboSeq reads -
+\item{footprints}{\code{\link[GenomicAlignments:GAlignments-class]{GAlignments}} object of RiboSeq reads -
 footprints, can also be path to the .bam /.ofst file. If GAlignment object
 has a meta column called "score", this will be used as replicate numbering
 for that read. So be careful if you have custom files with score columns,
@@ -107,6 +111,27 @@ counts over each ORF.}
 \item{verbose}{logical, default FALSE.
 Report details of analysis/periodogram. Good if you are not sure
 if the analysis was correct.}
+
+\item{check.shifts}{logical, default TRUE. Check every detected offset per read length
+against the CDS frame of the 5' ends, the start codon (TIS) and stop codon (TTS) 5' end
+peaks, and correct mis-shifted lengths (see \code{\link{shift_check}}): only lengths that are
+flagged (implausible offset, wrong frame, TIS and TTS peaks agreeing on another offset,
+or no supporting evidence) change; all other lengths keep the detected offset.
+The decisions are attached as attribute "shift_check". Set FALSE for the
+unchecked detection (as ORFik <= 1.29.18).}
+
+\item{plausible.offsets}{integer(2), default \code{shift_plausible_offsets()}, the range of
+offsets accepted by the check (see \code{\link{shift_plausible_offsets}}).}
+
+\item{cds.frame}{logical, default TRUE. Take the frame class of each read length (which 5' ends
+become frame 0) from the 5' ends in the CDS bodies (CDS positions 18 .. width - 30) and search the
+start codon change point only in that class. FALSE: frame class from the 40 nt start codon window
+(ORFik <= 1.29.22; that window is mostly 5' UTR and initiation peak and often disagrees with the CDS).
+Lengths with too few CDS reads (< 200) or no dominant class use the start codon window.}
+
+\item{frame.only}{logical, default FALSE. Passed to the check (see \code{\link{shift_check}}):
+TRUE corrects only the frame (no codon choice from 5' end start / stop codon peaks), use it for
+prokaryotes (\code{\link{shift_is_prokaryote}}).}
 }
 \value{
 a data.table with lengths of footprints and their predicted
@@ -182,6 +207,8 @@ Other pshifting:
 \code{\link{shiftFootprints}()},
 \code{\link{shiftFootprintsByExperiment}()},
 \code{\link{shiftPlots}()},
+\code{\link{shift_is_prokaryote}()},
+\code{\link{shift_plausible_offsets}()},
 \code{\link{shifts_load}()},
 \code{\link{shifts_save}()}
 }

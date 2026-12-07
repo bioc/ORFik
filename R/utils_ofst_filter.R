@@ -16,7 +16,7 @@
   }
 }
 
-.ofst_save_merge <- function(dt, path) {
+.ofst_save_merge <- function(dt, path, manifest = NULL) {
   # Prepare both artifacts before replacing either. A NULL sidecar explicitly
   # records an unfiltered merge, including when overwriting a filtered output.
   cache <- tryCatch(.ofst_new_cache(dirname(path), "output"),
@@ -33,6 +33,7 @@
   tryCatch({
     fst::write_fst(dt, output_tmp)
     saveRDS(attr(dt, "removal_summary", exact = TRUE), summary_tmp)
+    if (!is.null(manifest)) staged_output <- .ofst_merge_file_snapshot(output_tmp)
   }, error = function(e) .ofst_abort("cannot prepare merged output and summary for '", path,
                                     "'. Check disk space/permissions; existing output was not replaced. ", conditionMessage(e)))
   owner <- .ofst_cache_owner(cache)
@@ -40,6 +41,7 @@
   owner$output <- normalizePath(path, mustWork = FALSE)
   .ofst_write_cache_owner(cache, owner)
   preserve_summary <- TRUE
+  unlink(.ofst_index_path(path))   # the old index must not outlive the old output
   if (!file.rename(output_tmp, path)) {
     preserve_summary <- FALSE
     .ofst_abort("cannot replace merged output '", path, "'; existing output was not replaced.")
@@ -50,6 +52,21 @@
                 "'. The correct summary is preserved at '", summary_tmp, "'; do not use any old sidecar.")
   }
   preserve_summary <- FALSE
+  input_sidecar <- .ofst_merge_inputs_path(path)
+  if (is.null(manifest)) {
+    unlink(input_sidecar)
+  } else {
+    manifest$output <- .ofst_merge_file_snapshot(path)
+    # A rename may change ctime, but must preserve size and mtime.
+    stamp <- c("size", "mtime")
+    if (!identical(manifest$output[stamp], staged_output[stamp]))
+      .ofst_abort("merged output changed during publication; input provenance was not written.")
+    manifest_tmp <- file.path(cache, "merge_inputs.rds")
+    saveRDS(manifest, manifest_tmp)
+    if (!file.rename(manifest_tmp, input_sidecar))
+      .ofst_abort("merged output was written to '", path, "', but its input provenance could not be published.")
+  }
+  .ofst_index_write(path, dt)
   message("OFST merge: saved ", path, "; removal summary: ", sidecar,
           if (is.null(attr(dt, "removal_summary", exact = TRUE))) " (NULL: no filtering)." else ".")
   invisible(NULL)
@@ -111,7 +128,8 @@
     .ofst_abort("large-offset reads require an explicit bounded from/to range below the data.table row ceiling.")
   reader <- utils::getFromNamespace("fstretrieve", "fst")
   expected <- c("fileName", "columnSelection", "startRow", "endRow")
-  if (!identical(names(formals(reader)), expected))
+  # the fst fork adds optional trailing arguments (mergeGap for multi-range reads); the first four are unchanged
+  if (!identical(names(formals(reader))[seq_along(expected)], expected))
     .ofst_abort("this fst version has an unsupported native reader interface for offsets above 2^31-1. Use input files split below that size.")
   raw <- reader(normalizePath(path, mustWork = TRUE), columns, as.double(from), as.double(to))
   if (inherits(raw, "fst_error")) stop(raw)
@@ -153,7 +171,11 @@
   .ofst_hash(id, seed, "rank-a:") * 2^21 + .ofst_hash(id, seed, "rank-b:") %% 2^21
 }
 
-.ofst_partition_id <- function(dt, depth, bins = 2L) {
+.ofst_partition_id <- function(dt, depth, bins = 2L, partition = "position") {
+  # "position" hashes (seqnames, start); "five_prime" hashes (seqnames, strand-aware 5' end), so all
+  # rows of one fold key (see utils_ofst_fold.R) stay in one leaf, also on the minus strand.
+  if (identical(partition, "five_prime"))
+    return(.ofst_site_hash(dt$seqnames, .ofst_five_prime(dt), depth = depth, bins = bins))
   .ofst_hash(.ofst_position_id(dt$seqnames, dt$start), 0L, "partition:") %/% 2^depth %% bins
 }
 
@@ -218,12 +240,15 @@
 }
 
 .ofst_stage_inputs <- function(paths, row_counts, keys, source_col, chunk_rows, scratch,
-                                remove_softclips = FALSE) {
+                                remove_softclips = FALSE, method = "position") {
+  fold <- identical(method, "fold")
   staged <- .ofst_batch_runs(paths, row_counts, keys, source_col, chunk_rows, scratch,
-                              remove_softclips = remove_softclips)
+                              remove_softclips = remove_softclips,
+                              partition = if (fold) "five_prime" else "position")
   leaves <- lapply(.ofst_run_leaves(staged$tree), function(leaf) {
     dt <- .ofst_read_part(leaf$path)
-    result <- .ofst_finish_partition(dt, keys, source_col, scratch, data_path = leaf$path)
+    result <- if (fold) .ofst_fold_finish_partition(dt, keys, source_col, scratch, data_path = leaf$path) else
+      .ofst_finish_partition(dt, keys, source_col, scratch, data_path = leaf$path)
     result$depth <- leaf$depth
     result$prefix <- leaf$prefix
     result
@@ -396,6 +421,10 @@
 
 .ofst_merge_filtered_at <- function(file_paths, lib_names, row_counts, keys,
                                      keep_all_scores, controls, scratch) {
+  if (identical(controls$filter_method, "fold") && !keep_all_scores && identical(.ofst_fold_engine(), "units"))
+    return(.ofst_merge_fold_units(file_paths, lib_names, row_counts, keys, controls, scratch))
+  if (identical(controls$filter_method, "fold"))
+    return(.ofst_merge_fold_at(file_paths, lib_names, row_counts, keys, keep_all_scores, controls, scratch))
   message("OFST rescue: ", .ofst_number(sum(row_counts)), " input rows may exceed the final target of ",
           .ofst_number(controls$filter_target_rows), ". Checking the distinct merged rows before removing anything.")
   requested_chunk_rows <- controls$filter_chunk_rows
@@ -528,7 +557,8 @@ ofst_merge_internal <- function(dt_list, lib_names, keep_all_scores = TRUE,
                                 filter_target_rows = 2^31 - 2, filter_seed = 1L,
                                 max_filter_score = Inf, filter_chunk_rows = 5e6,
                                 filter_tmpdir = tempdir(), filter_fallback_dir = NULL,
-                                filter_input_summary = FALSE, filter_auto_memory = FALSE) {
+                                filter_input_summary = FALSE, filter_auto_memory = FALSE,
+                                filter_method = "position") {
   restore_rng <- .ofst_rng_restore()
   on.exit(restore_rng(), add = TRUE)
   if (!is.null(max_filter_value)) {
@@ -539,6 +569,7 @@ ofst_merge_internal <- function(dt_list, lib_names, keep_all_scores = TRUE,
   .ofst_filter_controls(allow_filtering, filter_target_rows, filter_seed,
                         max_filter_score, filter_chunk_rows, filter_tmpdir, filter_fallback_dir, filter_input_summary,
                         filter_auto_memory)
+  .ofst_check_filter_method(filter_method)
   for (arg in c("keep_all_scores", "keepCigar", "sort", "chunkified")) {
     x <- get(arg)
     if (!is.logical(x) || !is.null(dim(x)) || length(x) != 1L || is.na(x)) .ofst_abort(arg, " must be TRUE or FALSE.")
@@ -599,7 +630,7 @@ ofst_merge_internal <- function(dt_list, lib_names, keep_all_scores = TRUE,
                      filter_seed = filter_seed, max_filter_score = max_filter_score,
                      filter_chunk_rows = filter_chunk_rows, filter_tmpdir = filter_tmpdir,
                      filter_fallback_dir = filter_fallback_dir, filter_input_summary = filter_input_summary,
-                     filter_auto_memory = filter_auto_memory)
+                     filter_auto_memory = filter_auto_memory, filter_method = filter_method)
     result <- .ofst_merge_filtered_at(paths, labels,
       vapply(paths, function(p) as.double(fst::metadata_fst(p)$nrOfRows), 0), keys, keep_all_scores, controls, scratch)
     summary <- attr(result, "removal_summary", exact = TRUE)

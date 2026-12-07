@@ -106,9 +106,50 @@ makeSymbols <- function(txdb, symbols_file_out_path = file.path(dirname(getGtfPa
 
   symbols <- geneToSymbol(txdb, include_tx_ids = TRUE,
                           uniprot_id = uniprot_id)
+  gtf <- tryCatch(getGtfPathFromTxdb(txdb, stop.error = FALSE), error = function(e) NULL)
+  if (nrow(symbols) > 0 && !is.null(gtf) && file.exists(gtf)) symbols <- symbols_fill_from_gtf(symbols, gtf)
 
   if (nrow(symbols) > 0) fst::write_fst(symbols, symbols_file_out_path)
   return(symbols)
+}
+
+#' Fill missing gene symbols from the GTF/GFF
+#'
+#' biomaRt often lacks symbols that the annotation itself has (e.g. Ensembl mouse: 96\% of genes without a biomaRt
+#' symbol have a GTF gene_name). Missing \code{external_gene_name} values (NA, empty or equal to the gene id) are filled
+#' from the gene records' \code{gene_name}, then \code{gene_symbol} or \code{Name} attributes. A last column
+#' \code{symbol_source} records "biomart", "gtf" or "none" per row; existing column positions are unchanged
+#' (readers use positions 1-2 and the transcript column name).
+#' @param symbols data.table from \code{geneToSymbol(..., include_tx_ids = TRUE)}
+#' @param gtf path to the GTF/GFF
+#' @return symbols with filled external_gene_name and a symbol_source column
+#' @export
+symbols_fill_from_gtf <- function(symbols, gtf) {
+  symbols <- data.table::copy(data.table::as.data.table(symbols))
+  gene_col <- intersect(c("ensembl_gene_id", "gene_id"), names(symbols))[1]
+  if (is.na(gene_col) || !"external_gene_name" %in% names(symbols)) return(symbols)
+  sym <- as.character(symbols$external_gene_name)
+  missing <- is.na(sym) | sym == "" | sym == as.character(symbols[[gene_col]])
+  source <- ifelse(missing, "none", "biomart")
+  if (any(missing)) {
+    gr <- rtracklayer::import(gtf, feature.type = "gene")
+    m <- data.table::as.data.table(S4Vectors::mcols(gr))
+    id <- if ("gene_id" %in% names(m)) m$gene_id else if ("ID" %in% names(m)) sub("^gene[:-]", "", m$ID) else NULL
+    if (!is.null(id)) {
+      pick <- function(cl) if (cl %in% names(m)) as.character(m[[cl]]) else rep(NA_character_, nrow(m))
+      # NCBI GFF3: symbol in 'gene', locus tag in 'Name' (and 'locus_tag'); Ensembl: gene_name / Name
+      name <- data.table::fcoalesce(pick("gene_name"), pick("gene_symbol"), pick("gene"), pick("Name"))
+      if ("locus_tag" %in% names(m)) name[!is.na(name) & name == as.character(m$locus_tag)] <- NA
+      name[!is.na(name) & name == id] <- NA
+      lookup <- name[match(symbols[[gene_col]], id)]
+      fill <- missing & !is.na(lookup) & lookup != ""
+      sym[fill] <- lookup[fill]
+      source[fill] <- "gtf"
+    }
+  }
+  data.table::set(symbols, j = "external_gene_name", value = sym)
+  data.table::set(symbols, j = "symbol_source", value = source)
+  symbols[]
 }
 
 #' Make Gene biotype from gtf.
@@ -264,7 +305,7 @@ removeTxdbExons <- function(txList, fiveUTRs) {
   # remove old "dead" exons
   # get fiveUTR exons
   gr <- unlistGrl(fiveUTRs)
-  dt <- as.data.table(gr)
+  dt <- grDT(gr)
   dt$names <- names(gr)
   # find the ones that does not start on 1
   d <-  dt[, .I[which.min(exon_rank)], by = names]
@@ -358,8 +399,48 @@ makeTxDbFromGFF_compat <- function(...) {
   if (requireNamespace("txdbmaker", quietly = TRUE)) {
     txdbmaker::makeTxDbFromGFF(...)
   } else {
-    GenomicFeatures::makeTxDbFromGFF(...)
+    getExportedValue("GenomicFeatures", "makeTxDbFromGFF")(...)   # pre-txdbmaker Bioconductor
   }
+}
+
+#' Rebuild a GFF TxDb whose transcript names are missing or duplicated
+#'
+#' makeTxDbFromGFF takes transcript names from the "transcript_id" attribute when the file has one, otherwise from
+#' "Name". In RefSeq GFF3 files a CDS can hang directly
+#' on its gene (bacteria), so gene names become transcript names and repeat (two "prs" genes in Listeria EGD-e),
+#' and some transcript features have no Name at all (6,590 in Bubalus bubalis). Grouped regions (loadRegion) then
+#' fail with "subscript contains invalid names" or "Number of transcripts and leaders does not match".
+#' Only those transcripts are renamed, to their feature ID; annotations with unique names are returned unchanged.
+#' @param txdb the TxDb made from \code{path}
+#' @param path the GFF file
+#' @inheritParams loadTxdb
+#' @return a TxDb with unique, non-missing transcript names
+#' @keywords internal
+#' @noRd
+txdb_unique_tx_names <- function(txdb, path, organism = NA, chrominfo = NULL) {
+  tx_names <- mcols(transcripts(txdb, columns = "tx_name"))$tx_name
+  if (!anyNA(tx_names) && !anyDuplicated(tx_names)) return(txdb)
+  message("- ", sum(is.na(tx_names)), " missing and ", sum(duplicated(tx_names[!is.na(tx_names)])),
+          " duplicated transcript names in the GFF; using feature IDs for those transcripts")
+  gr <- rtracklayer::import(path)
+  parents <- unique(unlist(gr$Parent[gr$type %in% c("exon", "CDS")], use.names = FALSE))
+  is_tx <- !is.na(gr$ID) & gr$ID %in% parents
+  # txdbmaker takes names from transcript_id when that attribute exists (RefSeq mRNAs), otherwise from Name
+  name_col <- if (is.character(gr$transcript_id) && !all(is.na(gr$transcript_id))) "transcript_id" else "Name"
+  nm <- mcols(gr)[[name_col]]
+  bad <- is_tx & (is.na(nm) | nm %in% nm[is_tx][duplicated(nm[is_tx])])
+  nm[bad] <- gr$ID[bad]
+  mcols(gr)[[name_col]] <- nm
+  if (!is.null(chrominfo)) {
+    if (all(seqlevelsInUse(gr) %in% seqlevels(chrominfo))) {
+      seqlevels(gr) <- seqlevels(chrominfo)
+      seqinfo(gr) <- chrominfo
+    } else message("- Annotation has sequences missing from the genome, chrominfo not applied")
+  }
+  metadata <- data.frame(name = c("Data source", "Organism"), value = c(basename(path), organism))
+  if (requireNamespace("txdbmaker", quietly = TRUE)) {
+    txdbmaker::makeTxDbFromGRanges(gr, metadata = metadata)
+  } else GenomicFeatures::makeTxDbFromGRanges(gr, metadata = metadata)
 }
 
 #' makeTxDb, compatible with old and new Bioconductor
@@ -370,7 +451,7 @@ makeTxDb_compat <- function(...) {
   if (requireNamespace("txdbmaker", quietly = TRUE)) {
     txdbmaker::makeTxDb(...)
   } else {
-    GenomicFeatures::makeTxDb(...)
+    getExportedValue("GenomicFeatures", "makeTxDb")(...)   # pre-txdbmaker Bioconductor
   }
 }
 
@@ -404,7 +485,9 @@ loadTxdb <- function(txdb, chrStyle = NULL, organism = NA,
   if (is(txdb, "character")) {
     f <- file_ext(txdb)
     if (f %in% c("gff", "gff2", "gff3", "gtf")) {
-      txdb <- makeTxDbFromGFF_compat(txdb, organism = organism, chrominfo = chrominfo)
+      path <- txdb
+      txdb <- makeTxDbFromGFF_compat(path, organism = organism, chrominfo = chrominfo)
+      if (f != "gtf") txdb <- txdb_unique_tx_names(txdb, path, organism, chrominfo)
     } else if(f %in% c("db", "sqlite")) {
       txdb <- loadDb(txdb)
     } else {
@@ -547,11 +630,14 @@ regionAliasMapSubset <- function(part, map_dt = regionAliasMap()) {
 }
 
 loadRegionGenomicFeatures <- function(txdb, part = "tx", by = "tx") {
+  # Always load per transcript: loadRegion() converts names to gene ids for by = "gene", exactly as for the
+  # optimized (cached) regions. GenomicFeatures refuses use.names = TRUE when grouping by gene.
+  by <- "tx"
   message("Loading region '", part, "' through GenomicFeatures..")
   loaders <- list(
     tx = list(
       cache = "tx",
-      fun   = function() GenomicFeatures::exonsBy(txdb, by = by, use.names = TRUE)
+      fun   = function() GenomicFeatures::exonsBy(txdb, by = "tx", use.names = TRUE)
     ),
     leaders = list(
       cache = "leaders",
@@ -559,7 +645,7 @@ loadRegionGenomicFeatures <- function(txdb, part = "tx", by = "tx") {
     ),
     cds = list(
       cache = "cds",
-      fun   = function() GenomicFeatures::cdsBy(txdb, by = by, use.names = TRUE)
+      fun   = function() GenomicFeatures::cdsBy(txdb, by = "tx", use.names = TRUE)
     ),
     trailers = list(
       cache = "trailers",
@@ -572,16 +658,16 @@ loadRegionGenomicFeatures <- function(txdb, part = "tx", by = "tx") {
     ncrna = list(
       cache = "ncRNA",
       fun   = function() {
-        tx <- GenomicFeatures::exonsBy(txdb, by = by, use.names = TRUE)
-        cds_names <- names(GenomicFeatures::cdsBy(txdb, by = by, use.names = TRUE))
+        tx <- GenomicFeatures::exonsBy(txdb, by = "tx", use.names = TRUE)
+        cds_names <- names(GenomicFeatures::cdsBy(txdb, by = "tx", use.names = TRUE))
         tx[!(names(tx) %in% cds_names)]
       }
     ),
     mrna = list(
       cache = "mrna",
       fun   = function() {
-        tx <- GenomicFeatures::exonsBy(txdb, by = by, use.names = TRUE)
-        cds_names <- names(GenomicFeatures::cdsBy(txdb, by = by, use.names = TRUE))
+        tx <- GenomicFeatures::exonsBy(txdb, by = "tx", use.names = TRUE)
+        cds_names <- names(GenomicFeatures::cdsBy(txdb, by = "tx", use.names = TRUE))
         tx[cds_names]
       }
     ),
@@ -1025,7 +1111,7 @@ filterTranscripts <- function(txdb, minFiveUTR = 30L, minCDS = 150L,
 #' @param create.dir logical FALSE, if TRUE create the
 #' optimization directory, this should only be called first time used.
 #' @param stop.error logical TRUE
-#' @param gtf_path path to gtf where output should be stored in subfolder
+#' @param gtf_path path to gtf (or its ".db" txdb path) where output should be stored in subfolder
 #'  "./ORFik_optimized"
 #' @return a character file path, returns NULL if not valid
 #' and stop.error is FALSE.
@@ -1046,18 +1132,26 @@ optimized_txdb_path <- function(txdb, create.dir = FALSE, stop.error = TRUE,
     gsub(" \\(.*| |:", "", metadata(txdb)[metadata(txdb)[, 1] == "Creation time", 2])
   }
 
+  # A txdb path may be given instead of the gtf path: files are named after the gtf
+  gtf_path <- sub("\\.db$", "", gtf_path)
   base_dir <- file.path(dirname(gtf_path), "ORFik_optimized")
-  # New way of naming
-  base_path <- file.path(base_dir, basename(gtf_path))
-
-  full_prefix <- paste0(base_path, "_", create_time)
+  # Candidate prefixes, first is the canonical one used for writing:
+  # 1. New way of naming: <gtf basename>_<time>
+  # 2. Legacy writer bug (makeTxdbFromGenome, ORFik <= 1.29.17): <gtf basename>.db_<time>
+  # 3. Old way of naming: <gtf basename without extension>_<time>
+  candidates <- file.path(base_dir,
+                          paste0(c(basename(gtf_path),
+                                   paste0(basename(gtf_path), ".db"),
+                                   remove.file_ext(gtf_path, basename = TRUE)),
+                                 "_", create_time))
+  full_prefix <- candidates[1]
   if (dir.exists(base_dir)) {
     files <- list.files(base_dir)
-    hits <- grep(basename(full_prefix), files, fixed = TRUE)
-    if (length(hits) == 0) {
-      # Old way of naming
-      base_path <- file.path(base_dir, remove.file_ext(gtf_path, basename = TRUE))
-      full_prefix <- paste0(base_path, "_", create_time)
+    for (candidate in unique(candidates)) {
+      if (any(startsWith(files, paste0(basename(candidate), "_")))) {
+        full_prefix <- candidate
+        break
+      }
     }
   }
 
@@ -1080,7 +1174,7 @@ create_time_txdb <- function(txdb_path) {
 
 #' Load length and names of all transcripts
 #'
-#' A speedup wrapper around \code{\link{transcriptLengths}},
+#' A speedup wrapper around \code{\link[GenomicFeatures]{transcriptLengths}},
 #' default load time of lengths is ~ 15 seconds, if ORFik fst
 #' optimized lengths object has been made, load that file instead:
 #' load time reduced to ~ 0.1 second.
@@ -1091,7 +1185,7 @@ create_time_txdb <- function(txdb_path) {
 #'  ignored if .fst exists
 #' @param optimized_path character, path to optimized txdb objects,
 #' default: optimized_txdb_path(txdb, stop.error = FALSE). If no existing file,
-#' will be slower and load lengths through \code{\link{transcriptLengths}}.
+#' will be slower and load lengths through \code{\link[GenomicFeatures]{transcriptLengths}}.
 #' @return a data.table of loaded lengths 8 columns,
 #' 1 row per transcript isoform.
 #' @importFrom data.table setDT
@@ -1148,7 +1242,7 @@ optimizeTranscriptRegions <- function(txdb, base_path = optimized_txdb_path(txdb
                                        regions = c("tx", "mrna", "leaders", "cds", "trailers", "ncRNA")) {
   message("Creating '.qs' speedup files for transcript regions")
   for (region in regions) {
-    save_RDSQS(loadRegion(txdb, region, by = "tx"),
+    save_RDSQS(loadRegion(txdb, region, by = "tx", skip.optimized = TRUE),
                file = paste0(base_path, "_", region, ".qs"))
   }
   return(invisible(NULL))

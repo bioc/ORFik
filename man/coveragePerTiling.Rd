@@ -17,9 +17,9 @@ coveragePerTiling(
 )
 }
 \arguments{
-\item{grl}{a \code{\link{GRangesList}} of 5' utrs, CDS, transcripts, etc.}
+\item{grl}{a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}} of 5' utrs, CDS, transcripts, etc.}
 
-\item{reads}{a \code{\link{GAlignments}}, \code{\link{GRanges}}, or
+\item{reads}{a \code{\link[GenomicAlignments:GAlignments-class]{GAlignments}}, \code{\link[GenomicRanges:GRanges-class]{GRanges}}, or
 precomputed coverage as \code{\link{covRle}} (one for each strand) of
 RiboSeq, RnaSeq etc.\cr Weigths for scoring is default the 'score'
 column in 'reads'. Can also be random access paths to bigWig or fstwig file.
@@ -33,7 +33,10 @@ increasing ranges (1,2,3), and - strand groups in decreasing ranges (3,2,1)}
 names (genes column) will be a factor column, if FALSE it will be an
 integer column (index of gene), so first input grl element is 1. Dropping names
 gives ~ 20 \% speedup. If drop.zero.dt is FALSE, data.table will not
-return names, will use index (to avoid memory explosion).}
+return names, will use index (to avoid memory explosion).\cr
+Set to "factor" to always return the genes column as a factor of the
+names of grl (levels in input order), also when drop.zero.dt is FALSE.
+The factor stores the same integer index, so memory usage is unchanged.}
 
 \item{as.data.table}{a logical (FALSE), return as data.table with 2 columns,
 position and count.}

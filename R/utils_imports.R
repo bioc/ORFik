@@ -1,6 +1,6 @@
 #' Load bed file as GRanges
 #'
-#' Wraps around \code{\link{import.bed}} and
+#' Wraps around \code{\link[rtracklayer:BEDFile-class]{import.bed}} and
 #' tries to speed up loading with the
 #' use of data.table. Supports gzip, gz, bgz and bed formats.
 #' Also safer chromosome naming with the argument chrStyle
@@ -9,7 +9,7 @@
 #' @importFrom data.table fread setDF
 #' @importFrom tools file_ext
 #' @importFrom rtracklayer import.bed
-#' @return a \code{\link{GRanges}} object
+#' @return a \code{\link[GenomicRanges:GRanges-class]{GRanges}} object
 #' @export
 #' @family utils
 #' @examples
@@ -42,7 +42,7 @@ fread.bed <- function(filePath, chrStyle = NULL) {
 #' Custom bam reader
 #'
 #' Read in Bam file from either single end or paired end.
-#' Safer combined version of \code{\link{readGAlignments}} and
+#' Safer combined version of \code{\link[GenomicAlignments]{readGAlignments}} and
 #' readGAlignmentPairs that takes care of some common errors.\cr
 #' If QNAMES of the aligned reads are from collapsed fasta files
 #' (if the names are formated from collapsing in either
@@ -71,10 +71,13 @@ fread.bed <- function(filePath, chrStyle = NULL) {
 #' See ?strandMode. Note: Sets default to 0 instead of 1, as readGAlignmentPairs uses 1.
 #' This is to guarantee hits, but will also make mismatches of overlapping
 #' transcripts in opposite directions.
+#' @param read_strand RNA single-end orientation: auto uses a validated sidecar,
+#' alignment preserves physical strand, opposite reverses it, unstranded retains
+#' physical strands for unstranded counting. Existing strandMode controls pairs.
 #' @param only_unique_mappers, logical, default FALSE. Only load unique mappers.
 #' For bam files it extracts NH flag, for other formats, it presumes the presence of
 #' a directory './unique_mappers' relative to bam file directory.
-#' @return a \code{\link{GAlignments}} or \code{\link{GAlignmentPairs}} object of bam file
+#' @return a \code{\link[GenomicAlignments:GAlignments-class]{GAlignments}} or \code{\link[GenomicAlignments:GAlignmentPairs-class]{GAlignmentPairs}} object of bam file
 #' @importFrom Rsamtools scanBam BamFile ScanBamParam
 #' @export
 #' @family utils
@@ -82,7 +85,22 @@ fread.bed <- function(filePath, chrStyle = NULL) {
 #' bam_file <- system.file("extdata/Danio_rerio_sample", "ribo-seq.bam", package = "ORFik")
 #' readBam(bam_file, "UCSC")
 readBam <- function(path, chrStyle = NULL, param = NULL, strandMode = 0,
-                    only_unique_mappers = FALSE) {
+                    only_unique_mappers = FALSE, read_strand = "auto") {
+  source_path <- if (is.character(path)) path[1] else if (is(path, "data.table")) path$forward else NULL
+  rna_record <- if (read_strand == "auto") rna_strand_record(source_path) else NULL
+  selected_first <- !is.null(rna_record) && identical(rna_record$selected_mate, 1L)
+  if (selected_first) {
+    # Match massiveNGSpipe's single-mate representation for legacy paired BAMs.
+    # Retain the physical BAM and select R1 on import, then normalize its strand.
+    path <- source_path
+    if (is.null(param)) param <- Rsamtools::ScanBamParam()
+    old_flags <- Rsamtools::bamFlag(param)
+    old_flags["isFirstMateRead"] <- TRUE
+    Rsamtools::bamFlag(param) <- do.call(Rsamtools::scanBamFlag, as.list(old_flags))
+  }
+  if (only_unique_mappers && selected_first) {
+    Rsamtools::bamTag(param) <- unique(c(Rsamtools::bamTag(param), "NH"))
+  }
   if (!(length(path) %in% c(1,2))) stop("readBam must have 1 or 2 bam files!")
   if (is(path, "factor")) path <- as.character(path)
   # If data.table path
@@ -125,12 +143,18 @@ readBam <- function(path, chrStyle = NULL, param = NULL, strandMode = 0,
     }
   }
 
-  if (only_unique_mappers) {
+  if (only_unique_mappers && selected_first) {
+    if (!"NH" %in% names(mcols(bam))) stop("Selected-mate unique import requires NH tags")
+    bam <- bam[!is.na(mcols(bam)$NH) & mcols(bam)$NH == 1L]
+  } else if (only_unique_mappers) {
     unique_mapper_status <- readBamIsUniqueMapper(path)
     if (length(bam) != length(unique_mapper_status[[1]]))
       stop("Not equal length to unique mapper status vector and bam file!")
     bam <- bam[unique_mapper_status[[1]] == TRUE]
   }
+  orientation <- rna_strand_resolve(if (is.character(path) && length(path) == 1L) path else NULL, read_strand)
+  if (is(bam, "GAlignments")) bam <- normalize_rna_strand(bam, orientation)
+  else if (orientation != "alignment") stop("Use strandMode to interpret paired RNA alignments")
   return(bam)
 }
 
@@ -223,7 +247,7 @@ readBamIsUniqueMapper <- function(bam_paths, yieldSize = NA_integer_) {
 #' with 2 columns, (forward, filepath) and reverse, only 1 row.
 #' @inheritParams matchSeqStyle
 #' @importFrom rtracklayer import.wig
-#' @return a \code{\link{GRanges}} object of the file/s
+#' @return a \code{\link[GenomicRanges:GRanges-class]{GRanges}} object of the file/s
 #' @family utils
 #'
 readWig <- function(path, chrStyle = NULL) {
@@ -267,7 +291,7 @@ readWig <- function(path, chrStyle = NULL) {
 #' @inheritParams matchSeqStyle
 #' @inheritParams rtracklayer::import.bw
 #' @importFrom rtracklayer import.bw
-#' @return a \code{\link{GRanges}} object of the file/s
+#' @return a \code{\link[GenomicRanges:GRanges-class]{GRanges}} object of the file/s
 #' @family utils
 #'
 readBigWig <- function(path, chrStyle = NULL, as = "GRanges") {
@@ -315,7 +339,7 @@ import.fstwig <- function(gr, dir, id = "", readlengths = "all") {
 
   if (length(unique(seqnames(gr))) > 1) stop("Ranges from multiple chromosomes given",
                                              ", fstwig only saves 1 at a time!")
-  gr <- as.data.table(gr)
+  gr <- grDT(gr)
   strand <- ifelse(gr$strand[1] == "+", "forward", "reverse")
   if (id == "") {id <- NULL}
   file <- paste(dir, "_", as.character(gr[1]$seqnames), "_", strand, ".fstwig", sep = "")
@@ -388,7 +412,7 @@ import.bedoc <- function(path) {
 #' .ofst is ORFik fast serialized object,
 #' an optimized format for coverage reads with
 #' cigar and replicate number. It uses the fst format as back-end:
-#' \code{\link{fst-package}}.\cr A .ofst ribo seq file can compress the
+#' \code{\link[fst]{fst-package}}.\cr A .ofst ribo seq file can compress the
 #' information in a bam file from 5GB down to a few MB. This new files has
 #' super fast reading time, only a few seconds, instead of minutes. It also has
 #' random index access possibility of the file. \cr
@@ -399,7 +423,7 @@ import.bedoc <- function(path) {
 #'  (cigar # M's, match/mismatch total) \cr
 #' 5. score: duplicates of that read\cr
 #' 6. size: qwidth according to reference of read\cr\cr
-#' If file is from \code{\link{GAlignmentPairs}},
+#' If file is from \code{\link[GenomicAlignments:GAlignmentPairs-class]{GAlignmentPairs}},
 #' it will contain a cigar1, cigar2 instead
 #' of cigar and start1 and start2 instead of start
 #'
@@ -458,7 +482,7 @@ import.ofst <- function(file, strandMode = 0, seqinfo = NULL) {
 #' @importFrom tools file_ext
 #' @importFrom tools file_path_sans_ext
 #' @importFrom rtracklayer import
-#' @return a \code{\link{GAlignments}}/\code{\link{GRanges}} object,
+#' @return a \code{\link[GenomicAlignments:GAlignments-class]{GAlignments}}/\code{\link[GenomicRanges:GRanges-class]{GRanges}} object,
 #'  depending on input.
 #' @export
 #' @family utils
@@ -472,7 +496,7 @@ import.ofst <- function(file, strandMode = 0, seqinfo = NULL) {
 #' # (will have no effect in this case, since it is not paired end)
 #'
 fimport <- function(path, chrStyle = NULL, param = NULL, strandMode = 0,
-                    only_unique_mappers = FALSE) {
+                    only_unique_mappers = FALSE, read_strand = "auto") {
   if (is(path, "data.table")) {
     if (ncol(path) == 2 & colnames(path) == c("forward", "reverse")) {
       path <- c(path$forward, path$reverse)
@@ -504,14 +528,14 @@ fimport <- function(path, chrStyle = NULL, param = NULL, strandMode = 0,
         if (all(fext %in% c("wig"))) {
           return(readWig(path, chrStyle))
         } else if (all(fext %in% c("bam"))) {
-          return(readBam(path, chrStyle, param, strandMode, only_unique_mappers))
+          return(readBam(path, chrStyle, param, strandMode, only_unique_mappers, read_strand))
         } else if (all(fext %in% c("bigWig", "bw"))) {
           return(readBigWig(path, chrStyle))
         } else stop("only bigWig (bw), wig and bam formats allowed for 2 files input!")
       } else if (length(path) == 1) { # Only 1 file path given
         if (fext == "bam") {
           if (pairedEndBam) path <- c(path, "paired-end")
-          return(readBam(path, chrStyle, param, strandMode, only_unique_mappers))
+          return(readBam(path, chrStyle, param, strandMode, only_unique_mappers, read_strand))
         } else if (fext == "bed" |
                    file_ext(file_path_sans_ext(path,
                                                compression = TRUE)) == "bed" |
@@ -523,7 +547,13 @@ fimport <- function(path, chrStyle = NULL, param = NULL, strandMode = 0,
         } else if (fext == "bedoc") {
           return(matchSeqStyle(import.bedoc(path), chrStyle))
         } else if (fext == "ofst") {
-          return(matchSeqStyle(import.ofst(path, strandMode), chrStyle))
+          x <- matchSeqStyle(import.ofst(path, strandMode), chrStyle)
+          record <- rna_strand_record(path)
+          if (!is.null(record)) {
+            if (!isTRUE(record$normalized)) stop("OFST RNA provenance is not normalized: ", path)
+            attr(x, "rna_strand") <- record$read_strand
+          }
+          return(x)
         } else if (fext %in% c("covrds", "covqs")) {
           return(matchSeqStyle(read_RDSQS(path), chrStyle))
         } else return(matchSeqStyle(import(path), chrStyle))
@@ -559,12 +589,12 @@ file_ext_without_compression <- function(x, compressions = c("gzip", "gz", "bgz"
 #'
 #' Get fasta file object, to find sequences in file.\cr
 #' Will load and import file if necessarry.
-#' @param faFile \code{\link{FaFile}}, BSgenome, fasta/index file path or an
+#' @param faFile \code{\link[Rsamtools:FaFile-class]{FaFile}}, BSgenome, fasta/index file path or an
 #' ORFik \code{\link{experiment}}. This file is usually used to find the
 #' transcript sequences from some GRangesList.
 #' @importFrom Rsamtools FaFile
 #' @importFrom methods is
-#' @return a \code{\link{FaFile}} or BSgenome
+#' @return a \code{\link[Rsamtools:FaFile-class]{FaFile}} or BSgenome
 #' @family utils
 #' @export
 #' @examples

@@ -22,7 +22,10 @@ mergeLibs(
   filter_fallback_dir = out_dir,
   filter_input_summary = FALSE,
   filter_auto_memory = FALSE,
-  remove_softclips = FALSE
+  remove_softclips = FALSE,
+  base = NULL,
+  subtract = NULL,
+  filter_method = "position"
 )
 }
 \arguments{
@@ -126,7 +129,37 @@ Start, end, reference width, hard clips, insertions, deletions and splice gaps
 are unchanged. Query width is shortened; explicit qwidth/qwidth1/qwidth2
 columns, if present, are updated. Other metadata remains part of the merge
 key. Clip-only CIGARs that would become empty are rejected. Do not enable
-this for outputs that must retain original read lengths or clipping QC.}
+this for outputs that must retain original read lengths or clipping QC.
+A single input file that already has per-library score columns (a merged
+file written with keep_all_scores = TRUE) keeps them: every score column is
+summed over the rows that become identical, and the file's columns are
+returned as they are (see \code{\link{ofst_remove_softclips_file}}).}
+
+\item{base}{character path or NULL (default). Only for \code{mode = "all"}
+with \code{keep_all_scores = FALSE}: an existing merged file (e.g. the current
+"all.ofst") the libraries are added to, instead of re-merging every library.
+It may be the output file itself. See \code{\link{ofst_merge}}.}
+
+\item{subtract}{character paths or NULL (default). Only with \code{base}
+semantics as in \code{\link{ofst_merge}}: unchanged inputs removed from the
+base before adding new libraries. Use the OFST store when a library was
+overwritten in place.}
+
+\item{filter_method}{character, default "position". How an over-target
+merge is reduced. "position" (old behaviour): discard whole chromosome/start
+positions, lowest pooled score first. "fold": group rows by their strand-aware
+5' end (seqnames, strand, start on the plus strand / alignment end on the minus
+strand, from the CIGAR reference width or an end column) and fold the lowest
+scoring non-dominant rows into the highest scoring row of the same 5' end:
+their scores (and per-library scores) are added to it, so no reads are lost
+and every read keeps its 5' end and strand; folded reads take the dominant
+row's CIGAR (end, splices, indels; on the minus strand its leftmost start).
+If folding every non-dominant row is not enough, the folded rows with the
+lowest scores are removed (\code{max_filter_score} applies to that step only).
+Combine with \code{remove_softclips = TRUE} (applied first, when inputs are
+read) to collapse soft-clip variants without moving any read.
+The removal summary then reports rows_folded, score_moved and
+rows_removed_fallback.}
 }
 \value{
 Invisible NULL. Merged files contain the summed score and, if
@@ -134,7 +167,11 @@ requested, individual library scores. Each output also has a companion
 \code{<output>.ofst.removal_summary.rds}, readable with \code{readRDS()}:
 the removal summary described in \code{ofst_merge}, or NULL if no filtering
 occurred. The sidecar is replaced even for an unfiltered overwrite, so an
-earlier filtering report is not silently left behind.
+earlier filtering report is not silently left behind. Lossless pooled
+\code{mode = "all"} merges without soft-clip removal also record inputs in
+\code{.<output>.ofst.merge_inputs.rds}. Subtraction requires this sidecar
+to match the base. Rebuild legacy bases before subtracting; a pipeline
+\code{merge_input_files.csv} does not describe the base's merge settings.
 }
 \description{
 Aggregate count of reads (from the "score" column) by making a merged library.

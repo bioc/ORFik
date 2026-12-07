@@ -10,6 +10,169 @@ Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
 Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
+// bw_write_runs
+Rcpp::NumericVector bw_write_runs(std::string path, Rcpp::CharacterVector chrom, Rcpp::IntegerVector chrom_size, Rcpp::List values, Rcpp::List lengths, int threads, int level, bool zero_runs, int chrom_block_size);
+RcppExport SEXP _ORFik_bw_write_runs(SEXP pathSEXP, SEXP chromSEXP, SEXP chrom_sizeSEXP, SEXP valuesSEXP, SEXP lengthsSEXP, SEXP threadsSEXP, SEXP levelSEXP, SEXP zero_runsSEXP, SEXP chrom_block_sizeSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< std::string >::type path(pathSEXP);
+    Rcpp::traits::input_parameter< Rcpp::CharacterVector >::type chrom(chromSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type chrom_size(chrom_sizeSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type values(valuesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type lengths(lengthsSEXP);
+    Rcpp::traits::input_parameter< int >::type threads(threadsSEXP);
+    Rcpp::traits::input_parameter< int >::type level(levelSEXP);
+    Rcpp::traits::input_parameter< bool >::type zero_runs(zero_runsSEXP);
+    Rcpp::traits::input_parameter< int >::type chrom_block_size(chrom_block_sizeSEXP);
+    rcpp_result_gen = Rcpp::wrap(bw_write_runs(path, chrom, chrom_size, values, lengths, threads, level, zero_runs, chrom_block_size));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bw_stream_open
+SEXP bw_stream_open(std::string path, Rcpp::CharacterVector chrom, Rcpp::IntegerVector chrom_size, int threads, int level, bool zero_runs, int chrom_block_size, bool async);
+RcppExport SEXP _ORFik_bw_stream_open(SEXP pathSEXP, SEXP chromSEXP, SEXP chrom_sizeSEXP, SEXP threadsSEXP, SEXP levelSEXP, SEXP zero_runsSEXP, SEXP chrom_block_sizeSEXP, SEXP asyncSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< std::string >::type path(pathSEXP);
+    Rcpp::traits::input_parameter< Rcpp::CharacterVector >::type chrom(chromSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type chrom_size(chrom_sizeSEXP);
+    Rcpp::traits::input_parameter< int >::type threads(threadsSEXP);
+    Rcpp::traits::input_parameter< int >::type level(levelSEXP);
+    Rcpp::traits::input_parameter< bool >::type zero_runs(zero_runsSEXP);
+    Rcpp::traits::input_parameter< int >::type chrom_block_size(chrom_block_sizeSEXP);
+    Rcpp::traits::input_parameter< bool >::type async(asyncSEXP);
+    rcpp_result_gen = Rcpp::wrap(bw_stream_open(path, chrom, chrom_size, threads, level, zero_runs, chrom_block_size, async));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bw_stream_add
+SEXP bw_stream_add(SEXP writer, int chrom_id, SEXP values, SEXP lengths);
+RcppExport SEXP _ORFik_bw_stream_add(SEXP writerSEXP, SEXP chrom_idSEXP, SEXP valuesSEXP, SEXP lengthsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type writer(writerSEXP);
+    Rcpp::traits::input_parameter< int >::type chrom_id(chrom_idSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type values(valuesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type lengths(lengthsSEXP);
+    rcpp_result_gen = Rcpp::wrap(bw_stream_add(writer, chrom_id, values, lengths));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bw_stream_close
+Rcpp::NumericVector bw_stream_close(SEXP writer);
+RcppExport SEXP _ORFik_bw_stream_close(SEXP writerSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type writer(writerSEXP);
+    rcpp_result_gen = Rcpp::wrap(bw_stream_close(writer));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bw_stream_abort
+SEXP bw_stream_abort(SEXP writer);
+RcppExport SEXP _ORFik_bw_stream_abort(SEXP writerSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type writer(writerSEXP);
+    rcpp_result_gen = Rcpp::wrap(bw_stream_abort(writer));
+    return rcpp_result_gen;
+END_RCPP
+}
+// codon_dwell_eval_cpp
+List codon_dwell_eval_cpp(RawMatrix codes, IntegerVector rows, NumericVector y, IntegerVector starts, NumericVector beta, int nf, bool hessian, bool scores, int threads);
+RcppExport SEXP _ORFik_codon_dwell_eval_cpp(SEXP codesSEXP, SEXP rowsSEXP, SEXP ySEXP, SEXP startsSEXP, SEXP betaSEXP, SEXP nfSEXP, SEXP hessianSEXP, SEXP scoresSEXP, SEXP threadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< RawMatrix >::type codes(codesSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type rows(rowsSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type starts(startsSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type beta(betaSEXP);
+    Rcpp::traits::input_parameter< int >::type nf(nfSEXP);
+    Rcpp::traits::input_parameter< bool >::type hessian(hessianSEXP);
+    Rcpp::traits::input_parameter< bool >::type scores(scoresSEXP);
+    Rcpp::traits::input_parameter< int >::type threads(threadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(codon_dwell_eval_cpp(codes, rows, y, starts, beta, nf, hessian, scores, threads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// codon_dwell_feature_counts_cpp
+List codon_dwell_feature_counts_cpp(RawMatrix codes, IntegerVector rows, NumericVector y, int nf, Nullable<NumericVector> y2_, int threads);
+RcppExport SEXP _ORFik_codon_dwell_feature_counts_cpp(SEXP codesSEXP, SEXP rowsSEXP, SEXP ySEXP, SEXP nfSEXP, SEXP y2_SEXP, SEXP threadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< RawMatrix >::type codes(codesSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type rows(rowsSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< int >::type nf(nfSEXP);
+    Rcpp::traits::input_parameter< Nullable<NumericVector> >::type y2_(y2_SEXP);
+    Rcpp::traits::input_parameter< int >::type threads(threadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(codon_dwell_feature_counts_cpp(codes, rows, y, nf, y2_, threads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// codon_dwell_tabulate_cpp
+NumericVector codon_dwell_tabulate_cpp(IntegerVector bin, NumericVector w, int n);
+RcppExport SEXP _ORFik_codon_dwell_tabulate_cpp(SEXP binSEXP, SEXP wSEXP, SEXP nSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< IntegerVector >::type bin(binSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type w(wSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    rcpp_result_gen = Rcpp::wrap(codon_dwell_tabulate_cpp(bin, w, n));
+    return rcpp_result_gen;
+END_RCPP
+}
+// codon_dwell_map_cpp
+List codon_dwell_map_cpp(IntegerVector chr, IntegerVector strand, IntegerVector start, IntegerVector end, IntegerVector lvmap, NumericVector key_start, NumericVector key_end, IntegerVector layer_end, IntegerVector ex_start, IntegerVector ex_end, LogicalVector ex_minus, IntegerVector ex_gene, IntegerVector ex_tx0);
+RcppExport SEXP _ORFik_codon_dwell_map_cpp(SEXP chrSEXP, SEXP strandSEXP, SEXP startSEXP, SEXP endSEXP, SEXP lvmapSEXP, SEXP key_startSEXP, SEXP key_endSEXP, SEXP layer_endSEXP, SEXP ex_startSEXP, SEXP ex_endSEXP, SEXP ex_minusSEXP, SEXP ex_geneSEXP, SEXP ex_tx0SEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< IntegerVector >::type chr(chrSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type strand(strandSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type start(startSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type end(endSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type lvmap(lvmapSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type key_start(key_startSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type key_end(key_endSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type layer_end(layer_endSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type ex_start(ex_startSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type ex_end(ex_endSEXP);
+    Rcpp::traits::input_parameter< LogicalVector >::type ex_minus(ex_minusSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type ex_gene(ex_geneSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type ex_tx0(ex_tx0SEXP);
+    rcpp_result_gen = Rcpp::wrap(codon_dwell_map_cpp(chr, strand, start, end, lvmap, key_start, key_end, layer_end, ex_start, ex_end, ex_minus, ex_gene, ex_tx0));
+    return rcpp_result_gen;
+END_RCPP
+}
+// codon_dwell_counts_cpp
+List codon_dwell_counts_cpp(IntegerVector gene, IntegerVector tx, NumericVector w, NumericVector wy, IntegerVector ncodons, NumericVector row_start, int trim_start, int trim_end, int nrow);
+RcppExport SEXP _ORFik_codon_dwell_counts_cpp(SEXP geneSEXP, SEXP txSEXP, SEXP wSEXP, SEXP wySEXP, SEXP ncodonsSEXP, SEXP row_startSEXP, SEXP trim_startSEXP, SEXP trim_endSEXP, SEXP nrowSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< IntegerVector >::type gene(geneSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type tx(txSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type w(wSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type wy(wySEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type ncodons(ncodonsSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type row_start(row_startSEXP);
+    Rcpp::traits::input_parameter< int >::type trim_start(trim_startSEXP);
+    Rcpp::traits::input_parameter< int >::type trim_end(trim_endSEXP);
+    Rcpp::traits::input_parameter< int >::type nrow(nrowSEXP);
+    rcpp_result_gen = Rcpp::wrap(codon_dwell_counts_cpp(gene, tx, w, wy, ncodons, row_start, trim_start, trim_end, nrow));
+    return rcpp_result_gen;
+END_RCPP
+}
 // orfs_as_IRanges
 S4 orfs_as_IRanges(std::string& main_string, const std::string s, const std::string e, int minimumLength);
 RcppExport SEXP _ORFik_orfs_as_IRanges(SEXP main_stringSEXP, SEXP sSEXP, SEXP eSEXP, SEXP minimumLengthSEXP) {
@@ -53,17 +216,303 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// ofst_rle_blocks
+SEXP ofst_rle_blocks(Rcpp::IntegerVector start, Rcpp::IntegerVector strand, Rcpp::IntegerVector strand_map, SEXP size, SEXP score, Rcpp::NumericVector block_from, Rcpp::NumericVector block_to, Rcpp::IntegerVector chr_len, int threads, double task_rows);
+RcppExport SEXP _ORFik_ofst_rle_blocks(SEXP startSEXP, SEXP strandSEXP, SEXP strand_mapSEXP, SEXP sizeSEXP, SEXP scoreSEXP, SEXP block_fromSEXP, SEXP block_toSEXP, SEXP chr_lenSEXP, SEXP threadsSEXP, SEXP task_rowsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type start(startSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type strand(strandSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type strand_map(strand_mapSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type size(sizeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type score(scoreSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type block_from(block_fromSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type block_to(block_toSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type chr_len(chr_lenSEXP);
+    Rcpp::traits::input_parameter< int >::type threads(threadsSEXP);
+    Rcpp::traits::input_parameter< double >::type task_rows(task_rowsSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_rle_blocks(start, strand, strand_map, size, score, block_from, block_to, chr_len, threads, task_rows));
+    return rcpp_result_gen;
+END_RCPP
+}
+// rle_range_sums
+SEXP rle_range_sums(SEXP values, Rcpp::IntegerVector lengths, Rcpp::IntegerVector starts, Rcpp::IntegerVector ends);
+RcppExport SEXP _ORFik_rle_range_sums(SEXP valuesSEXP, SEXP lengthsSEXP, SEXP startsSEXP, SEXP endsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type values(valuesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type lengths(lengthsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type starts(startsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type ends(endsSEXP);
+    rcpp_result_gen = Rcpp::wrap(rle_range_sums(values, lengths, starts, ends));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_site_hash_cpp
+Rcpp::NumericVector ofst_site_hash_cpp(Rcpp::IntegerVector code, Rcpp::NumericVector chr_hash, Rcpp::IntegerVector site);
+RcppExport SEXP _ORFik_ofst_site_hash_cpp(SEXP codeSEXP, SEXP chr_hashSEXP, SEXP siteSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type code(codeSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type chr_hash(chr_hashSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type site(siteSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_site_hash_cpp(code, chr_hash, site));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_site_bucket_cpp
+Rcpp::IntegerVector ofst_site_bucket_cpp(Rcpp::IntegerVector code, Rcpp::NumericVector chr_hash, Rcpp::IntegerVector site, int depth, double bins);
+RcppExport SEXP _ORFik_ofst_site_bucket_cpp(SEXP codeSEXP, SEXP chr_hashSEXP, SEXP siteSEXP, SEXP depthSEXP, SEXP binsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type code(codeSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type chr_hash(chr_hashSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type site(siteSEXP);
+    Rcpp::traits::input_parameter< int >::type depth(depthSEXP);
+    Rcpp::traits::input_parameter< double >::type bins(binsSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_site_bucket_cpp(code, chr_hash, site, depth, bins));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_range_counts_cpp
+SEXP ofst_range_counts_cpp(Rcpp::IntegerVector ex_chr, Rcpp::IntegerVector ex_strand, Rcpp::IntegerVector ex_start, Rcpp::IntegerVector ex_end, Rcpp::IntegerVector ex_tx, int n_tx, int n_chr, Rcpp::IntegerVector rd_chr_values, Rcpp::IntegerVector rd_chr_lengths, Rcpp::IntegerVector rd_strand_values, Rcpp::IntegerVector rd_strand_lengths, Rcpp::IntegerVector rd_start, Rcpp::CharacterVector rd_cigar, SEXP weight, bool ignore_strand);
+RcppExport SEXP _ORFik_ofst_range_counts_cpp(SEXP ex_chrSEXP, SEXP ex_strandSEXP, SEXP ex_startSEXP, SEXP ex_endSEXP, SEXP ex_txSEXP, SEXP n_txSEXP, SEXP n_chrSEXP, SEXP rd_chr_valuesSEXP, SEXP rd_chr_lengthsSEXP, SEXP rd_strand_valuesSEXP, SEXP rd_strand_lengthsSEXP, SEXP rd_startSEXP, SEXP rd_cigarSEXP, SEXP weightSEXP, SEXP ignore_strandSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type ex_chr(ex_chrSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type ex_strand(ex_strandSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type ex_start(ex_startSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type ex_end(ex_endSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type ex_tx(ex_txSEXP);
+    Rcpp::traits::input_parameter< int >::type n_tx(n_txSEXP);
+    Rcpp::traits::input_parameter< int >::type n_chr(n_chrSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type rd_chr_values(rd_chr_valuesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type rd_chr_lengths(rd_chr_lengthsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type rd_strand_values(rd_strand_valuesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type rd_strand_lengths(rd_strand_lengthsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type rd_start(rd_startSEXP);
+    Rcpp::traits::input_parameter< Rcpp::CharacterVector >::type rd_cigar(rd_cigarSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type weight(weightSEXP);
+    Rcpp::traits::input_parameter< bool >::type ignore_strand(ignore_strandSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_range_counts_cpp(ex_chr, ex_strand, ex_start, ex_end, ex_tx, n_tx, n_chr, rd_chr_values, rd_chr_lengths, rd_strand_values, rd_strand_lengths, rd_start, rd_cigar, weight, ignore_strand));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_code_runs
+Rcpp::List ofst_code_runs(Rcpp::IntegerVector x);
+RcppExport SEXP _ORFik_ofst_code_runs(SEXP xSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type x(xSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_code_runs(x));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_point_sums
+SEXP ofst_point_sums(Rcpp::IntegerVector chr, Rcpp::IntegerVector start, Rcpp::IntegerVector strand, Rcpp::IntegerVector size_index, int n_size, SEXP score);
+RcppExport SEXP _ORFik_ofst_point_sums(SEXP chrSEXP, SEXP startSEXP, SEXP strandSEXP, SEXP size_indexSEXP, SEXP n_sizeSEXP, SEXP scoreSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type chr(chrSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type start(startSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type strand(strandSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type size_index(size_indexSEXP);
+    Rcpp::traits::input_parameter< int >::type n_size(n_sizeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type score(scoreSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_point_sums(chr, start, strand, size_index, n_size, score));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_chr_rle
+SEXP ofst_chr_rle(Rcpp::IntegerVector start, Rcpp::IntegerVector strand, Rcpp::IntegerVector size_index, int n_size, SEXP score, int chr_len, double from, double to);
+RcppExport SEXP _ORFik_ofst_chr_rle(SEXP startSEXP, SEXP strandSEXP, SEXP size_indexSEXP, SEXP n_sizeSEXP, SEXP scoreSEXP, SEXP chr_lenSEXP, SEXP fromSEXP, SEXP toSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type start(startSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type strand(strandSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type size_index(size_indexSEXP);
+    Rcpp::traits::input_parameter< int >::type n_size(n_sizeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type score(scoreSEXP);
+    Rcpp::traits::input_parameter< int >::type chr_len(chr_lenSEXP);
+    Rcpp::traits::input_parameter< double >::type from(fromSEXP);
+    Rcpp::traits::input_parameter< double >::type to(toSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_chr_rle(start, strand, size_index, n_size, score, chr_len, from, to));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_block_index
+Rcpp::List ofst_block_index(Rcpp::IntegerVector codes, SEXP start, SEXP score);
+RcppExport SEXP _ORFik_ofst_block_index(SEXP codesSEXP, SEXP startSEXP, SEXP scoreSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type codes(codesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type start(startSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type score(scoreSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_block_index(codes, start, score));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_sorted_sum_merge
+Rcpp::List ofst_sorted_sum_merge(Rcpp::List a_keys, Rcpp::NumericVector a_score, Rcpp::List b_keys, Rcpp::NumericVector b_score, bool drop_zero, bool forbid_negative);
+RcppExport SEXP _ORFik_ofst_sorted_sum_merge(SEXP a_keysSEXP, SEXP a_scoreSEXP, SEXP b_keysSEXP, SEXP b_scoreSEXP, SEXP drop_zeroSEXP, SEXP forbid_negativeSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type a_keys(a_keysSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type a_score(a_scoreSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type b_keys(b_keysSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type b_score(b_scoreSEXP);
+    Rcpp::traits::input_parameter< bool >::type drop_zero(drop_zeroSEXP);
+    Rcpp::traits::input_parameter< bool >::type forbid_negative(forbid_negativeSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_sorted_sum_merge(a_keys, a_score, b_keys, b_score, drop_zero, forbid_negative));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_store_scatter_add
+Rcpp::NumericVector ofst_store_scatter_add(Rcpp::NumericVector total, Rcpp::IntegerVector row, Rcpp::NumericVector score, double sign, bool forbid_negative);
+RcppExport SEXP _ORFik_ofst_store_scatter_add(SEXP totalSEXP, SEXP rowSEXP, SEXP scoreSEXP, SEXP signSEXP, SEXP forbid_negativeSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type total(totalSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type row(rowSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type score(scoreSEXP);
+    Rcpp::traits::input_parameter< double >::type sign(signSEXP);
+    Rcpp::traits::input_parameter< bool >::type forbid_negative(forbid_negativeSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_store_scatter_add(total, row, score, sign, forbid_negative));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_keys_sorted_unique
+bool ofst_keys_sorted_unique(Rcpp::List keys);
+RcppExport SEXP _ORFik_ofst_keys_sorted_unique(SEXP keysSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type keys(keysSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_keys_sorted_unique(keys));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_packed_key_words
+int ofst_packed_key_words(Rcpp::List tables);
+RcppExport SEXP _ORFik_ofst_packed_key_words(SEXP tablesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type tables(tablesSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_packed_key_words(tables));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_sorted_match
+Rcpp::IntegerVector ofst_sorted_match(Rcpp::List table, Rcpp::List query);
+RcppExport SEXP _ORFik_ofst_sorted_match(SEXP tableSEXP, SEXP querySEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type table(tableSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type query(querySEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_sorted_match(table, query));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_sorted_merge_order
+Rcpp::IntegerVector ofst_sorted_merge_order(Rcpp::List a, Rcpp::IntegerVector ord_a, Rcpp::List b, Rcpp::IntegerVector rows_b);
+RcppExport SEXP _ORFik_ofst_sorted_merge_order(SEXP aSEXP, SEXP ord_aSEXP, SEXP bSEXP, SEXP rows_bSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type a(aSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type ord_a(ord_aSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type b(bSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type rows_b(rows_bSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_sorted_merge_order(a, ord_a, b, rows_b));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_store_kway
+Rcpp::List ofst_store_kway(Rcpp::List stored, Rcpp::IntegerVector order, Rcpp::List inputs, double n_old, int threads, bool stored_sorted, bool want_keys);
+RcppExport SEXP _ORFik_ofst_store_kway(SEXP storedSEXP, SEXP orderSEXP, SEXP inputsSEXP, SEXP n_oldSEXP, SEXP threadsSEXP, SEXP stored_sortedSEXP, SEXP want_keysSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type stored(storedSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type order(orderSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type inputs(inputsSEXP);
+    Rcpp::traits::input_parameter< double >::type n_old(n_oldSEXP);
+    Rcpp::traits::input_parameter< int >::type threads(threadsSEXP);
+    Rcpp::traits::input_parameter< bool >::type stored_sorted(stored_sortedSEXP);
+    Rcpp::traits::input_parameter< bool >::type want_keys(want_keysSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_store_kway(stored, order, inputs, n_old, threads, stored_sorted, want_keys));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_store_score_scan
+Rcpp::List ofst_store_score_scan(Rcpp::NumericVector score, Rcpp::IntegerVector seq, int n_codes);
+RcppExport SEXP _ORFik_ofst_store_score_scan(SEXP scoreSEXP, SEXP seqSEXP, SEXP n_codesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type score(scoreSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type seq(seqSEXP);
+    Rcpp::traits::input_parameter< int >::type n_codes(n_codesSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_store_score_scan(score, seq, n_codes));
+    return rcpp_result_gen;
+END_RCPP
+}
+// ofst_store_locate
+Rcpp::List ofst_store_locate(Rcpp::List streams, Rcpp::List ids, Rcpp::List inputs, double n_old, int threads);
+RcppExport SEXP _ORFik_ofst_store_locate(SEXP streamsSEXP, SEXP idsSEXP, SEXP inputsSEXP, SEXP n_oldSEXP, SEXP threadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type streams(streamsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type ids(idsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type inputs(inputsSEXP);
+    Rcpp::traits::input_parameter< double >::type n_old(n_oldSEXP);
+    Rcpp::traits::input_parameter< int >::type threads(threadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(ofst_store_locate(streams, ids, inputs, n_old, threads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// orfStatsCovRleCPP
+NumericMatrix orfStatsCovRleCPP(List run_values, List run_lengths, IntegerVector rle_id, IntegerVector ex_start, IntegerVector ex_end, LogicalVector ex_minus, IntegerVector group_ends);
+RcppExport SEXP _ORFik_orfStatsCovRleCPP(SEXP run_valuesSEXP, SEXP run_lengthsSEXP, SEXP rle_idSEXP, SEXP ex_startSEXP, SEXP ex_endSEXP, SEXP ex_minusSEXP, SEXP group_endsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< List >::type run_values(run_valuesSEXP);
+    Rcpp::traits::input_parameter< List >::type run_lengths(run_lengthsSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type rle_id(rle_idSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type ex_start(ex_startSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type ex_end(ex_endSEXP);
+    Rcpp::traits::input_parameter< LogicalVector >::type ex_minus(ex_minusSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type group_ends(group_endsSEXP);
+    rcpp_result_gen = Rcpp::wrap(orfStatsCovRleCPP(run_values, run_lengths, rle_id, ex_start, ex_end, ex_minus, group_ends));
+    return rcpp_result_gen;
+END_RCPP
+}
 // pmapFromTranscriptsCPP
-List pmapFromTranscriptsCPP(const std::vector<int>& xStart, const std::vector<int>& xEnd, const std::vector<int>& transcriptStart, const std::vector<int>& transcriptEnd, const std::vector<int>& indices, const char& direction, const bool removeEmpty);
+List pmapFromTranscriptsCPP(const IntegerVector& xStart, const IntegerVector& xEnd, const IntegerVector& transcriptStart, const IntegerVector& transcriptEnd, const IntegerVector& indices, const char& direction, const bool removeEmpty);
 RcppExport SEXP _ORFik_pmapFromTranscriptsCPP(SEXP xStartSEXP, SEXP xEndSEXP, SEXP transcriptStartSEXP, SEXP transcriptEndSEXP, SEXP indicesSEXP, SEXP directionSEXP, SEXP removeEmptySEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< const std::vector<int>& >::type xStart(xStartSEXP);
-    Rcpp::traits::input_parameter< const std::vector<int>& >::type xEnd(xEndSEXP);
-    Rcpp::traits::input_parameter< const std::vector<int>& >::type transcriptStart(transcriptStartSEXP);
-    Rcpp::traits::input_parameter< const std::vector<int>& >::type transcriptEnd(transcriptEndSEXP);
-    Rcpp::traits::input_parameter< const std::vector<int>& >::type indices(indicesSEXP);
+    Rcpp::traits::input_parameter< const IntegerVector& >::type xStart(xStartSEXP);
+    Rcpp::traits::input_parameter< const IntegerVector& >::type xEnd(xEndSEXP);
+    Rcpp::traits::input_parameter< const IntegerVector& >::type transcriptStart(transcriptStartSEXP);
+    Rcpp::traits::input_parameter< const IntegerVector& >::type transcriptEnd(transcriptEndSEXP);
+    Rcpp::traits::input_parameter< const IntegerVector& >::type indices(indicesSEXP);
     Rcpp::traits::input_parameter< const char& >::type direction(directionSEXP);
     Rcpp::traits::input_parameter< const bool >::type removeEmpty(removeEmptySEXP);
     rcpp_result_gen = Rcpp::wrap(pmapFromTranscriptsCPP(xStart, xEnd, transcriptStart, transcriptEnd, indices, direction, removeEmpty));
@@ -71,29 +520,171 @@ BEGIN_RCPP
 END_RCPP
 }
 // pmapToTranscriptsCPP
-List pmapToTranscriptsCPP(const std::vector<int>& xStart, const std::vector<int>& xEnd, const std::vector<int>& transcriptStart, const std::vector<int>& transcriptEnd, const std::vector<int>& indices, const char& direction, const std::vector<int>& nExonCumSum);
+List pmapToTranscriptsCPP(const IntegerVector& xStart, const IntegerVector& xEnd, const IntegerVector& transcriptStart, const IntegerVector& transcriptEnd, const IntegerVector& indices, const char& direction, const IntegerVector& nExonCumSum);
 RcppExport SEXP _ORFik_pmapToTranscriptsCPP(SEXP xStartSEXP, SEXP xEndSEXP, SEXP transcriptStartSEXP, SEXP transcriptEndSEXP, SEXP indicesSEXP, SEXP directionSEXP, SEXP nExonCumSumSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< const std::vector<int>& >::type xStart(xStartSEXP);
-    Rcpp::traits::input_parameter< const std::vector<int>& >::type xEnd(xEndSEXP);
-    Rcpp::traits::input_parameter< const std::vector<int>& >::type transcriptStart(transcriptStartSEXP);
-    Rcpp::traits::input_parameter< const std::vector<int>& >::type transcriptEnd(transcriptEndSEXP);
-    Rcpp::traits::input_parameter< const std::vector<int>& >::type indices(indicesSEXP);
+    Rcpp::traits::input_parameter< const IntegerVector& >::type xStart(xStartSEXP);
+    Rcpp::traits::input_parameter< const IntegerVector& >::type xEnd(xEndSEXP);
+    Rcpp::traits::input_parameter< const IntegerVector& >::type transcriptStart(transcriptStartSEXP);
+    Rcpp::traits::input_parameter< const IntegerVector& >::type transcriptEnd(transcriptEndSEXP);
+    Rcpp::traits::input_parameter< const IntegerVector& >::type indices(indicesSEXP);
     Rcpp::traits::input_parameter< const char& >::type direction(directionSEXP);
-    Rcpp::traits::input_parameter< const std::vector<int>& >::type nExonCumSum(nExonCumSumSEXP);
+    Rcpp::traits::input_parameter< const IntegerVector& >::type nExonCumSum(nExonCumSumSEXP);
     rcpp_result_gen = Rcpp::wrap(pmapToTranscriptsCPP(xStart, xEnd, transcriptStart, transcriptEnd, indices, direction, nExonCumSum));
+    return rcpp_result_gen;
+END_RCPP
+}
+// psr_segments_cpp
+List psr_segments_cpp(NumericVector ks, NumericVector ke);
+RcppExport SEXP _ORFik_psr_segments_cpp(SEXP ksSEXP, SEXP keSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< NumericVector >::type ks(ksSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type ke(keSEXP);
+    rcpp_result_gen = Rcpp::wrap(psr_segments_cpp(ks, ke));
+    return rcpp_result_gen;
+END_RCPP
+}
+// psr_cigar_cpp
+DataFrame psr_cigar_cpp(CharacterVector cig);
+RcppExport SEXP _ORFik_psr_cigar_cpp(SEXP cigSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< CharacterVector >::type cig(cigSEXP);
+    rcpp_result_gen = Rcpp::wrap(psr_cigar_cpp(cig));
+    return rcpp_result_gen;
+END_RCPP
+}
+// psr_new_cpp
+SEXP psr_new_cpp(List txidx, IntegerVector ex_tx, IntegerVector ex_start, IntegerVector ex_end, IntegerVector ex_off, IntegerVector ex_minus, List cdsidx, IntegerVector cds_ex_tx, IntegerVector cds_start, IntegerVector sizes, IntegerVector cds_end, bool extended);
+RcppExport SEXP _ORFik_psr_new_cpp(SEXP txidxSEXP, SEXP ex_txSEXP, SEXP ex_startSEXP, SEXP ex_endSEXP, SEXP ex_offSEXP, SEXP ex_minusSEXP, SEXP cdsidxSEXP, SEXP cds_ex_txSEXP, SEXP cds_startSEXP, SEXP sizesSEXP, SEXP cds_endSEXP, SEXP extendedSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< List >::type txidx(txidxSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type ex_tx(ex_txSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type ex_start(ex_startSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type ex_end(ex_endSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type ex_off(ex_offSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type ex_minus(ex_minusSEXP);
+    Rcpp::traits::input_parameter< List >::type cdsidx(cdsidxSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type cds_ex_tx(cds_ex_txSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type cds_start(cds_startSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type sizes(sizesSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type cds_end(cds_endSEXP);
+    Rcpp::traits::input_parameter< bool >::type extended(extendedSEXP);
+    rcpp_result_gen = Rcpp::wrap(psr_new_cpp(txidx, ex_tx, ex_start, ex_end, ex_off, ex_minus, cdsidx, cds_ex_tx, cds_start, sizes, cds_end, extended));
+    return rcpp_result_gen;
+END_RCPP
+}
+// psr_add_cpp
+void psr_add_cpp(SEXP ptr, IntegerVector chr, IntegerVector start, IntegerVector strand, IntegerVector cig, NumericVector score, IntegerVector cig_span, IntegerVector cig_size, CharacterVector cig_levels);
+RcppExport SEXP _ORFik_psr_add_cpp(SEXP ptrSEXP, SEXP chrSEXP, SEXP startSEXP, SEXP strandSEXP, SEXP cigSEXP, SEXP scoreSEXP, SEXP cig_spanSEXP, SEXP cig_sizeSEXP, SEXP cig_levelsSEXP) {
+BEGIN_RCPP
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type ptr(ptrSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type chr(chrSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type start(startSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type strand(strandSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type cig(cigSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type score(scoreSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type cig_span(cig_spanSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type cig_size(cig_sizeSEXP);
+    Rcpp::traits::input_parameter< CharacterVector >::type cig_levels(cig_levelsSEXP);
+    psr_add_cpp(ptr, chr, start, strand, cig, score, cig_span, cig_size, cig_levels);
+    return R_NilValue;
+END_RCPP
+}
+// psr_result_cpp
+List psr_result_cpp(SEXP ptr);
+RcppExport SEXP _ORFik_psr_result_cpp(SEXP ptrSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type ptr(ptrSEXP);
+    rcpp_result_gen = Rcpp::wrap(psr_result_cpp(ptr));
+    return rcpp_result_gen;
+END_RCPP
+}
+// pmapToObjectsCPP
+SEXP pmapToObjectsCPP(SEXP query, SEXP reference, SEXP ignoreStrand, SEXP querySorted, SEXP referenceSorted, SEXP reduceRanges, SEXP setLengths, List templates);
+RcppExport SEXP _ORFik_pmapToObjectsCPP(SEXP querySEXP, SEXP referenceSEXP, SEXP ignoreStrandSEXP, SEXP querySortedSEXP, SEXP referenceSortedSEXP, SEXP reduceRangesSEXP, SEXP setLengthsSEXP, SEXP templatesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type query(querySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type reference(referenceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type ignoreStrand(ignoreStrandSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type querySorted(querySortedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type referenceSorted(referenceSortedSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type reduceRanges(reduceRangesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type setLengths(setLengthsSEXP);
+    Rcpp::traits::input_parameter< List >::type templates(templatesSEXP);
+    rcpp_result_gen = Rcpp::wrap(pmapToObjectsCPP(query, reference, ignoreStrand, querySorted, referenceSorted, reduceRanges, setLengths, templates));
+    return rcpp_result_gen;
+END_RCPP
+}
+// pmapFromObjectsCPP
+SEXP pmapFromObjectsCPP(SEXP query, SEXP reference, SEXP removeEmpty, List templates);
+RcppExport SEXP _ORFik_pmapFromObjectsCPP(SEXP querySEXP, SEXP referenceSEXP, SEXP removeEmptySEXP, SEXP templatesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type query(querySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type reference(referenceSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type removeEmpty(removeEmptySEXP);
+    Rcpp::traits::input_parameter< List >::type templates(templatesSEXP);
+    rcpp_result_gen = Rcpp::wrap(pmapFromObjectsCPP(query, reference, removeEmpty, templates));
     return rcpp_result_gen;
 END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
+    {"_ORFik_bw_write_runs", (DL_FUNC) &_ORFik_bw_write_runs, 9},
+    {"_ORFik_bw_stream_open", (DL_FUNC) &_ORFik_bw_stream_open, 8},
+    {"_ORFik_bw_stream_add", (DL_FUNC) &_ORFik_bw_stream_add, 4},
+    {"_ORFik_bw_stream_close", (DL_FUNC) &_ORFik_bw_stream_close, 1},
+    {"_ORFik_bw_stream_abort", (DL_FUNC) &_ORFik_bw_stream_abort, 1},
+    {"_ORFik_codon_dwell_eval_cpp", (DL_FUNC) &_ORFik_codon_dwell_eval_cpp, 9},
+    {"_ORFik_codon_dwell_feature_counts_cpp", (DL_FUNC) &_ORFik_codon_dwell_feature_counts_cpp, 6},
+    {"_ORFik_codon_dwell_tabulate_cpp", (DL_FUNC) &_ORFik_codon_dwell_tabulate_cpp, 3},
+    {"_ORFik_codon_dwell_map_cpp", (DL_FUNC) &_ORFik_codon_dwell_map_cpp, 13},
+    {"_ORFik_codon_dwell_counts_cpp", (DL_FUNC) &_ORFik_codon_dwell_counts_cpp, 9},
     {"_ORFik_orfs_as_IRanges", (DL_FUNC) &_ORFik_orfs_as_IRanges, 4},
     {"_ORFik_orfs_as_List", (DL_FUNC) &_ORFik_orfs_as_List, 4},
     {"_ORFik_findORFs_fasta", (DL_FUNC) &_ORFik_findORFs_fasta, 5},
+    {"_ORFik_ofst_rle_blocks", (DL_FUNC) &_ORFik_ofst_rle_blocks, 10},
+    {"_ORFik_rle_range_sums", (DL_FUNC) &_ORFik_rle_range_sums, 4},
+    {"_ORFik_ofst_site_hash_cpp", (DL_FUNC) &_ORFik_ofst_site_hash_cpp, 3},
+    {"_ORFik_ofst_site_bucket_cpp", (DL_FUNC) &_ORFik_ofst_site_bucket_cpp, 5},
+    {"_ORFik_ofst_range_counts_cpp", (DL_FUNC) &_ORFik_ofst_range_counts_cpp, 15},
+    {"_ORFik_ofst_code_runs", (DL_FUNC) &_ORFik_ofst_code_runs, 1},
+    {"_ORFik_ofst_point_sums", (DL_FUNC) &_ORFik_ofst_point_sums, 6},
+    {"_ORFik_ofst_chr_rle", (DL_FUNC) &_ORFik_ofst_chr_rle, 8},
+    {"_ORFik_ofst_block_index", (DL_FUNC) &_ORFik_ofst_block_index, 3},
+    {"_ORFik_ofst_sorted_sum_merge", (DL_FUNC) &_ORFik_ofst_sorted_sum_merge, 6},
+    {"_ORFik_ofst_store_scatter_add", (DL_FUNC) &_ORFik_ofst_store_scatter_add, 5},
+    {"_ORFik_ofst_keys_sorted_unique", (DL_FUNC) &_ORFik_ofst_keys_sorted_unique, 1},
+    {"_ORFik_ofst_packed_key_words", (DL_FUNC) &_ORFik_ofst_packed_key_words, 1},
+    {"_ORFik_ofst_sorted_match", (DL_FUNC) &_ORFik_ofst_sorted_match, 2},
+    {"_ORFik_ofst_sorted_merge_order", (DL_FUNC) &_ORFik_ofst_sorted_merge_order, 4},
+    {"_ORFik_ofst_store_kway", (DL_FUNC) &_ORFik_ofst_store_kway, 7},
+    {"_ORFik_ofst_store_score_scan", (DL_FUNC) &_ORFik_ofst_store_score_scan, 3},
+    {"_ORFik_ofst_store_locate", (DL_FUNC) &_ORFik_ofst_store_locate, 5},
+    {"_ORFik_orfStatsCovRleCPP", (DL_FUNC) &_ORFik_orfStatsCovRleCPP, 7},
     {"_ORFik_pmapFromTranscriptsCPP", (DL_FUNC) &_ORFik_pmapFromTranscriptsCPP, 7},
     {"_ORFik_pmapToTranscriptsCPP", (DL_FUNC) &_ORFik_pmapToTranscriptsCPP, 7},
+    {"_ORFik_psr_segments_cpp", (DL_FUNC) &_ORFik_psr_segments_cpp, 2},
+    {"_ORFik_psr_cigar_cpp", (DL_FUNC) &_ORFik_psr_cigar_cpp, 1},
+    {"_ORFik_psr_new_cpp", (DL_FUNC) &_ORFik_psr_new_cpp, 12},
+    {"_ORFik_psr_add_cpp", (DL_FUNC) &_ORFik_psr_add_cpp, 9},
+    {"_ORFik_psr_result_cpp", (DL_FUNC) &_ORFik_psr_result_cpp, 1},
+    {"_ORFik_pmapToObjectsCPP", (DL_FUNC) &_ORFik_pmapToObjectsCPP, 8},
+    {"_ORFik_pmapFromObjectsCPP", (DL_FUNC) &_ORFik_pmapFromObjectsCPP, 4},
     {NULL, NULL, 0}
 };
 

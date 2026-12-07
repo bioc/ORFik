@@ -27,6 +27,13 @@ findFromPath <- function(filepaths, candidates, slot = "auto") {
     if (length(hitRel) > 0) # Remove multiple hits from same group:
       hitRel <- unique(mainNames(hitRel, dt))
 
+    # A unique hit in the file name wins: anchored patterns (e.g. "^RNA_")
+    # only match the file name, and directory names (e.g. "x-Ribo-y")
+    # must not make an unambiguous file name ambiguous.
+    if (length(hitRel) == 1) {
+      types <- c(types, hitRel)
+      next
+    }
     # Assign the one (if existing) with 1 match
     type <- if(length(hit) == 1 & length(hitRel) == 0) {
       hit
@@ -82,50 +89,88 @@ libraryTypes <- function(df, uniqueTypes = TRUE) {
 #' @family ORFik_experiment
 #' @keywords internal
 validateExperiments <- function(df, library.names = bamVarName(df), validate_libs = TRUE) {
-  libTypes <- libraryTypes(df)
-  if (!is(df, "experiment")) stop("df must be experiment!")
-  if (!all((c("stage", "libtype") %in% colnames(df))))
-    stop("stage and libtype must be colnames in df!")
-  if (length(libTypes) == 0) stop("df have no valid sequencing libraries!")
-  if (nrow(df) == 0) stop("df must have at least 1 row!")
+  if (!is(df, "experiment")) {
+    libraryTypes(df)
+    stop("df must be experiment!")
+  }
+  problem <- experiment_table_problem(df@listData, library.names, validate_libs)
+  if (!is.null(problem)) {
+    if (!is.null(problem$name)) message("Error in experiment:", name(df))
+    if (!is.null(problem$message)) message(problem$message)
+    if (!is.null(problem$print)) print(problem$print)
+    stop(problem$error)
+  }
+  return(invisible(NULL))
+}
 
-  stopifnot(is.character(library.names) && (length(library.names) == nrow(df)))
+#' Files of the libraries in an experiment table
+#' @param listData the library table of an experiment (list of columns)
+#' @return character, filepath column and existing reverse file paths
+#' @keywords internal
+#' @noRd
+experiment_table_files <- function(listData) {
+  files <- listData$filepath
+  if (!is.null(listData$reverse)) {
+    reversePaths <- listData$reverse[!(listData$reverse %in% c("", "paired-end"))]
+    files <- c(files, reversePaths)
+  }
+  return(files)
+}
+
+#' Find first problem of an experiment table
+#'
+#' The checks of \code{\link{validateExperiments}}, on the library table
+#' only (no experiment object needed), without stopping.
+#' @param listData the library table of an experiment (list of columns)
+#' @inheritParams validateExperiments
+#' @param size numeric, default \code{file.size(experiment_table_files(listData))},
+#' sizes of the library files, if already known.
+#' @return NULL if valid, else a list with element error (the stop message),
+#' and optional elements: name (show experiment name), message and print.
+#' @keywords internal
+#' @noRd
+experiment_table_problem <- function(listData, library.names, validate_libs = TRUE,
+                                     size = file.size(files)) {
+  rows <- length(listData$libtype)
+  if (!all((c("stage", "libtype") %in% names(listData))))
+    return(list(error = "stage and libtype must be colnames in df!"))
+  if (rows == 0) {
+    return(list(error = if (length(unique(listData$libtype)) == 0) {
+      "df have no valid sequencing libraries!"
+    } else "df must have at least 1 row!"))
+  }
+  if (!(is.character(library.names) && (length(library.names) == rows))) {
+    return(list(error = paste("is.character(library.names) &&",
+                              "(length(library.names) == nrow(df)) is not TRUE")))
+  }
   names <- library.names
   if (length(names) != length(unique(names))) {
-    message("Duplicated rows: ", paste(names[duplicated(names)],
-                                       collapse = " ; "))
-    stop("Experiment table has non-unique rows!",
-         " Update either replicate, stage, condition or fraction,",
-         " to get unique rows!")
+    return(list(message = paste0("Duplicated rows: ",
+                                 paste(names[duplicated(names)], collapse = " ; ")),
+                error = paste0("Experiment table has non-unique rows!",
+                               " Update either replicate, stage, condition or fraction,",
+                               " to get unique rows!")))
   }
 
   if (validate_libs) {
-    files <- df$filepath
-    if (length(df$filepath) == 0) stop("df have no filepaths!")
-    if (!is.null(df$reverse)) {
-      reversePaths <- df$reverse[!(df$reverse %in% c("", "paired-end"))]
-      files <- c(files, reversePaths)
-    }
-
-    emptyFiles <- file.size(files) == 0
+    if (length(listData$filepath) == 0) return(list(error = "df have no filepaths!"))
+    files <- experiment_table_files(listData)
+    emptyFiles <- size == 0
     if (any(is.na(emptyFiles))) {
-      message("Error in experiment:", name(df))
-      stop(paste("File does not exist:\n", files[is.na(emptyFiles)]))
+      return(list(name = TRUE, error = paste("File does not exist:\n",
+                                             files[is.na(emptyFiles)])))
     }
-
     if (any(emptyFiles)) {
-      print(files[emptyFiles])
-      stop("Empty files in list, see above for which")
+      return(list(print = files[emptyFiles],
+                  error = "Empty files in list, see above for which"))
     }
-
-
     if (length(files) != length(unique(files))) {
-      message("Duplicated filepaths: ", paste(files[duplicated(files)],
-                                              collapse = " ; "))
-      stop("Duplicated filepaths in experiment!")
+      return(list(message = paste0("Duplicated filepaths: ",
+                                   paste(files[duplicated(files)], collapse = " ; ")),
+                  error = "Duplicated filepaths in experiment!"))
     }
   }
-  return(invisible(NULL))
+  return(NULL)
 }
 
 #' Get library variable names from ORFik \code{\link{experiment}}
@@ -318,11 +363,18 @@ filepath_internal <- function(x, df, type, base_folders, suffix_stem, rel_folder
   if (type %in% names(ext)) {
     for (t in ext[names(ext) == type]) {
       out.dir.type <- file.path(base_folder, rel_folder[type])
-      paired_file <- if(is.null(paired_files[[t]])) {""} else paired_files[[t]]
-      for (suf_stem in suffix_stem) {
-        file_ext <- ifelse(t == "bigwig", "bigWig", t)
-        input <- paste0(out.dir.type, name_stem, suf_stem, paired_file, ".", file_ext)
-        found_valid_file <- all(file.exists(input))
+      suffix_sets <- if (t == "bigwig") list(c("_forward", "_reverse"), "") else list("")
+      if (t == "bigwig") {
+        record <- rna_strand_record(x)
+        if (!is.null(record) && identical(record$read_strand, "unstranded")) suffix_sets <- rev(suffix_sets)
+      }
+      for (paired_file in suffix_sets) {
+        for (suf_stem in suffix_stem) {
+          file_ext <- ifelse(t == "bigwig", "bigWig", t)
+          input <- paste0(out.dir.type, name_stem, suf_stem, paired_file, ".", file_ext)
+          found_valid_file <- all(file.exists(input))
+          if (found_valid_file) break
+        }
         if (found_valid_file) break
       }
       if (found_valid_file) break
@@ -431,7 +483,9 @@ filepath_errors <- function(format) {
 #' matching named variables are found in environment used by experiment
 #'  (see \code{\link{envExp}}) A simple way to make
 #' sure correct libraries are always loaded. FALSE is faster if data
-#' is loaded correctly already.
+#' is loaded correctly already. With FALSE, a variable is only reused if its
+#' "filepath", "exp" and "unique_mappers" attributes match the library to
+#' load, so same-named libraries of another experiment or file are reloaded.
 #' @param validate_libs logical, default TRUE. If FALSE, don't check that default
 #' files exists (i.e. bam files), useful if you are using pshifted ofst etc
 #' and don't have the bams anymore.
@@ -491,7 +545,9 @@ outputLibs <- function(df, type = "default",
   all_libs <- NULL
   for (df in dfl) {
     validateExperiments(df, library.names, validate_libs)
-    loaded <- libs_are_loaded(library.names, envir)
+    loaded <- libs_are_loaded(library.names, envir, paths = paths,
+                              exp = name(df),
+                              only_unique_mappers = only_unique_mappers)
     varNames <- library.names
     import_is_needed <- !all(loaded) | force
     if (import_is_needed) {
@@ -556,9 +612,25 @@ name_decider <- function(df, naming) {
   return(varNames)
 }
 
-libs_are_loaded <- function(lib_names, envir) {
-  vapply(lib_names, function(lib) exists(x = lib, envir = envir, inherits = FALSE,
-                                           mode = "S4"), logical(1))
+libs_are_loaded <- function(lib_names, envir, paths = NULL, exp = NULL,
+                            only_unique_mappers = NULL) {
+  # A variable with the right name is only reused if it was loaded from the
+  # same file (and experiment / mapper type), else libraries of another
+  # experiment with colliding names would silently be used.
+  vapply(seq_along(lib_names), function(i) {
+    lib <- lib_names[i]
+    if (!exists(x = lib, envir = envir, inherits = FALSE, mode = "S4"))
+      return(FALSE)
+    if (is.null(paths)) return(TRUE)
+    obj <- get(lib, envir = envir, inherits = FALSE)
+    same_file <- identical(as.character(attr(obj, "filepath", exact = TRUE)),
+                           as.character(paths[[i]]))
+    same_exp <- is.null(exp) ||
+      identical(attr(obj, "exp", exact = TRUE), exp)
+    same_mappers <- is.null(only_unique_mappers) ||
+      identical(attr(obj, "unique_mappers", exact = TRUE), only_unique_mappers)
+    same_file && same_exp && same_mappers
+  }, logical(1))
 }
 
 #' Converted format of NGS libraries
@@ -700,12 +772,24 @@ simpleLibs <- convertLibs
 #' Name to assign to single libraries inside merged file, only kept if mode != "all"
 #' @param mode character, default "all". Merge all or "rep" for collapsing replicates only, or
 #' "lib" for collapsing all per library type.
+#' @param base character path or NULL (default). Only for \code{mode = "all"}
+#' with \code{keep_all_scores = FALSE}: an existing merged file (e.g. the current
+#' "all.ofst") the libraries are added to, instead of re-merging every library.
+#' It may be the output file itself. See \code{\link{ofst_merge}}.
+#' @param subtract character paths or NULL (default). Only with \code{base}
+#' semantics as in \code{\link{ofst_merge}}: unchanged inputs removed from the
+#' base before adding new libraries. Use the OFST store when a library was
+#' overwritten in place.
 #' @return Invisible NULL. Merged files contain the summed score and, if
 #' requested, individual library scores. Each output also has a companion
 #' \code{<output>.ofst.removal_summary.rds}, readable with \code{readRDS()}:
 #' the removal summary described in \code{ofst_merge}, or NULL if no filtering
 #' occurred. The sidecar is replaced even for an unfiltered overwrite, so an
-#' earlier filtering report is not silently left behind.
+#' earlier filtering report is not silently left behind. Lossless pooled
+#' \code{mode = "all"} merges without soft-clip removal also record inputs in
+#' \code{.<output>.ofst.merge_inputs.rds}. Subtraction requires this sidecar
+#' to match the base. Rebuild legacy bases before subtracting; a pipeline
+#' \code{merge_input_files.csv} does not describe the base's merge settings.
 #' @details Filtering controls are passed unchanged to \code{ofst_merge} for
 #' each merge group. The default permits lossy positional rescue only when
 #' distinct merged rows exceed \code{filter_target_rows}. Set
@@ -744,12 +828,16 @@ mergeLibs <- function(df, out_dir = file.path(libFolder(df), "ofst_merged"), mod
                       max_filter_score = Inf, filter_chunk_rows = 5e6,
                       filter_tmpdir = out_dir, filter_fallback_dir = out_dir,
                       filter_input_summary = FALSE, filter_auto_memory = FALSE,
-                      remove_softclips = FALSE) {
+                      remove_softclips = FALSE, base = NULL, subtract = NULL,
+                      filter_method = "position") {
   restore_rng <- .ofst_rng_restore()
   on.exit(restore_rng(), add = TRUE)
+  if ((!is.null(base) || !is.null(subtract)) && (!identical(mode, "all") || !isFALSE(keep_all_scores)))
+    .ofst_abort("mergeLibs: base/subtract need mode = 'all' and keep_all_scores = FALSE.")
   if (!is.logical(remove_softclips) || length(remove_softclips) != 1L ||
       !is.null(dim(remove_softclips)) || is.na(remove_softclips))
     .ofst_abort("remove_softclips must be TRUE or FALSE.")
+  .ofst_check_filter_method(filter_method)
   if (!is.character(mode) || length(mode) != 1L || is.na(mode) || !mode %in% c("all", "rep", "lib"))
     .ofst_abort("mergeLibs mode must be 'all', 'rep', or 'lib'.")
   if (!nrow(df) || nrow(df) != length(paths))
@@ -784,14 +872,39 @@ mergeLibs <- function(df, out_dir = file.path(libFolder(df), "ofst_merged"), mod
     specific_paths <- filepaths[libs[[name]]]
     specific_names <- lib_names_full[libs[[name]]]
     save_path <- file.path(out_dir, paste0(name, ".ofst"))
+    track_inputs <- mode == "all" && isFALSE(keep_all_scores) && !remove_softclips
+    manifest <- NULL
+    if (track_inputs) {
+      added <- .ofst_merge_file_snapshot(specific_paths)
+      settings <- list(keepCigar = TRUE, sort = TRUE, remove_softclips = FALSE)
+      if (!is.null(base)) {
+        base_snapshot <- .ofst_merge_file_snapshot(base, what = "base", n = 1L)
+        base_inputs <- .ofst_merge_base_inputs(base_snapshot, settings)
+      }
+    }
     dt <- ofst_merge(specific_paths, specific_names, keep_all_scores,
                      max_splits = max_splits, allow_filtering = allow_filtering,
                      filter_target_rows = filter_target_rows, filter_seed = filter_seed,
                      max_filter_score = max_filter_score, filter_chunk_rows = filter_chunk_rows,
                      filter_tmpdir = filter_tmpdir, filter_fallback_dir = filter_fallback_dir,
                      filter_input_summary = filter_input_summary, filter_auto_memory = filter_auto_memory,
-                     remove_softclips = remove_softclips)
-    .ofst_save_merge(dt, save_path)
+                     remove_softclips = remove_softclips, base = base, subtract = subtract,
+                     filter_method = filter_method)
+    if (track_inputs) {
+      .ofst_merge_check_snapshot(added, specific_paths)
+      if (!is.null(base)) .ofst_merge_check_snapshot(base_snapshot, base)
+      if (is.null(attr(dt, "removal_summary", exact = TRUE)) &&
+          (is.null(base) || !is.null(base_inputs))) {
+        if (length(subtract)) {
+          removed <- .ofst_merge_file_snapshot(subtract)
+          indices <- .ofst_merge_check_subtract(added, base_snapshot, removed, base_inputs)
+          base_inputs <- base_inputs[-indices, , drop = FALSE]
+        }
+        manifest <- list(version = 1L, settings = settings,
+                         inputs = if (is.null(base)) added else rbind(base_inputs, added))
+      }
+    }
+    .ofst_save_merge(dt, save_path, manifest)
     dt <- NULL
   }
   return(invisible(NULL))
@@ -819,7 +932,16 @@ remove.experiments <- function(df, envir = envExp(df)) {
 #' List current experiment available
 #'
 #' Will only search .csv extension, also exclude any experiment
-#' with the word template.
+#' with the word template.\cr
+#' Results per experiment file are cached in
+#' "<dir>/.ORFik_cache/list_experiments.qs2", with the size and modification
+#' time of the file. Only new or changed files are parsed again, so a
+#' directory with thousands of experiments is listed in a few hundredths
+#' of a second. If the directory can not be written to, the cache is
+#' silently not used. To never use it:
+#' \code{options(ORFik.list.experiments.cache = FALSE)}.\cr
+#' If validate is TRUE, validation is done on every call (not cached),
+#' since library files can be removed without the experiment changing.
 #' @param dir directory for ORFik experiments: default:
 #' ORFik::config()["exp"], which by default is:
 #' "~/Bio_data/ORFik_experiments/"
@@ -828,10 +950,8 @@ remove.experiments <- function(df, envir = envExp(df)) {
 #' default ("*", all experiments)
 #' @param libtypeExclusive search for experiments with exclusivly this
 #' libtype, default (NULL, all)
-#' @param BPPARAM how many cores/threads to use? Default single thread
-#' if validate is FALSE, else use bpparam.
-#' default: \code{if(!validate){ BiocParallel::SerialParam()} else
-#'  BiocParallel::bpparam()}
+#' @param BPPARAM not used anymore, kept for backward compatibility.
+#' All experiments are parsed and validated together in a single thread.
 #' @return a data.table, 1 row per experiment with columns:\cr
 #'  - experiment (name),\cr
 #'  - organism\cr
@@ -859,34 +979,25 @@ list.experiments <- function(dir =  ORFik::config()["exp"],
                              validate = TRUE,
                              BPPARAM = if(!validate){ BiocParallel::SerialParam()} else
                                BiocParallel::bpparam()) {
-  experiments <- list.files(path = dir, pattern = "\\.csv")
+  all_experiments <- list.files(path = dir, pattern = "\\.csv")
 
-  experiments <- grep(experiments, pattern = pattern, value = TRUE)
+  experiments <- grep(all_experiments, pattern = pattern, value = TRUE)
   experiments <- experiments[grep(experiments, pattern = "template", value = FALSE, invert = TRUE)]
-  experiments <- pasteDir(dir, experiments)
   if (length(experiments) == 0) {
     message(paste("Searching for experiments in dir:", dir))
     stop("No experiments found, have you made any ?")
   }
+  # Same as pasteDir(dir, experiments), cleaning of dir done once
+  experiments <- paste0(pasteDir(dir, ""), experiments)
 
-  info <- bplapply(experiments, function(x, dir, validate) { # Open each experiment in parallell
-    if (validate) {
-      e <- read.experiment(x, dir, validate)
-      list(libtype = unique(e$libtype), runs = length(e$libtype),
-           organism = e@organism, author = e@author)
-    } else {
-      e <- read.experiment.as.list(x, dir)
-      e$libtype <- e$parse_list$listData$libtype
-      list(libtype = unique(e$libtype), runs = length(e$libtype),
-           organism = e$org, author = e$author)
-    }
-  }, dir = dir, validate = validate, BPPARAM = BPPARAM)
+  info <- list.experiments.info.cached(experiments, dir, all_experiments)
+  if (validate) list.experiments.validate(experiments, dir)
 
-  info <- unlist(info, recursive = FALSE)
-  libtypes <- info[grep("libtype", names(info))]
-  samples <- unlist(info[names(info) == "runs"])
-  organism <- unlist(info[names(info) == "organism"])
-  author <- unlist(info[names(info) == "author"])
+  libtypes <- lapply(info, function(x) x$libtype)
+  names(libtypes) <- rep("libtype", length(libtypes))
+  samples <- unlist(lapply(info, function(x) x$runs))
+  organism <- unlist(lapply(info, function(x) x$organism))
+  author <- unlist(lapply(info, function(x) x$author))
 
   dt <- data.table(name = gsub("\\.csv", "", basename(experiments)), organism, author,libtypes, samples)
   dt <- dt[order(organism, name),]
@@ -898,6 +1009,258 @@ list.experiments <- function(dir =  ORFik::config()["exp"],
     dt <- dt[match,]
   }
   return(dt)
+}
+
+#' Summary info of a single experiment, for list.experiments
+#'
+#' Reads the full experiment (slow path). Used when validate is TRUE and
+#' as fallback for experiment files the fast parser does not recognize.
+#' @param x path to experiment csv
+#' @inheritParams list.experiments
+#' @return a list with libtype, runs, organism and author
+#' @keywords internal
+#' @noRd
+list.experiments.info.single <- function(x, dir, validate) {
+  if (validate) {
+    e <- read.experiment(x, dir, validate)
+    list(libtype = unique(e$libtype), runs = length(e$libtype),
+         organism = e@organism, author = e@author)
+  } else {
+    e <- read.experiment.as.list(x, dir)
+    e$libtype <- e$parse_list$listData$libtype
+    list(libtype = unique(e$libtype), runs = length(e$libtype),
+         organism = e$org, author = e$author)
+  }
+}
+
+#' Validate many experiments (fast)
+#'
+#' Same checks as \code{read.experiment(validate = TRUE)}, but on the
+#' library tables only (no experiment objects are made), and with the sizes of
+#' all library files of all experiments found in a single call.
+#' An experiment that does not pass is opened with
+#' \code{read.experiment(validate = TRUE)}, which stops with the error.
+#' @inheritParams list.experiments.info
+#' @return invisible(NULL) (Stops if an experiment is not valid)
+#' @keywords internal
+#' @noRd
+list.experiments.validate <- function(experiments, dir) {
+  tables <- lapply(experiments, function(x) {
+    tryCatch(fread(x, skip = 3, header = TRUE, sep = ",",
+                   stringsAsFactors = FALSE),
+             error = function(e) NULL, warning = function(w) NULL)
+  })
+  files <- lapply(tables, experiment_table_files)
+  size <- file.size(as.character(unlist(files, use.names = FALSE)))
+  size <- split(size, factor(rep.int(seq_along(files), lengths(files)),
+                             seq_along(files)))
+  one_value <- function(x) length(unique(x)) == 1
+  for (i in seq_along(experiments)) {
+    lib <- tables[[i]]
+    valid <- !is.null(lib) && tryCatch({
+      library.names <- bamVarName(list(lib), skip.replicate = one_value(lib$rep),
+                                  skip.condition = one_value(lib$condition),
+                                  skip.stage = one_value(lib$stage),
+                                  skip.fraction = one_value(lib$fraction),
+                                  skip.experiment = TRUE)
+      is.null(experiment_table_problem(lib, library.names, size = size[[i]]))
+    }, error = function(e) FALSE)
+    if (!valid) read.experiment(experiments[i], dir, validate = TRUE)
+  }
+  return(invisible(NULL))
+}
+
+#' Summary info of many experiments, with cache
+#'
+#' The cache is the table "<dir>/.ORFik_cache/list_experiments.qs2":
+#' one row per experiment file, with its size and modification time when it
+#' was parsed. Files that are new or have changed are parsed again, removed
+#' files are dropped, and the cache is rewritten if anything changed
+#' (written to a temporary file and renamed, so readers never see a partial
+#' file). If the cache can not be read or written (read only directory,
+#' broken file), it is silently not used. Set
+#' \code{options(ORFik.list.experiments.cache = FALSE)} to never use it.
+#' @inheritParams list.experiments.info
+#' @param all_experiments character, names of all experiment files in dir,
+#' cached files not in this set are dropped from the cache.
+#' @return a list with one element per experiment, each a list with
+#' libtype, runs, organism and author
+#' @keywords internal
+#' @noRd
+list.experiments.info.cached <- function(experiments, dir,
+                                         all_experiments = basename(experiments)) {
+  if (!isTRUE(getOption("ORFik.list.experiments.cache", TRUE)))
+    return(list.experiments.info(experiments, dir))
+  cache_file <- file.path(dir, ".ORFik_cache", "list_experiments.qs2")
+  state <- file.info(experiments, extra_cols = FALSE)
+  now <- data.table(file = basename(experiments), size = as.numeric(state$size),
+                    mtime = as.numeric(state$mtime))
+  cache <- list.experiments.cache.read(cache_file)
+  hit <- match(now$file, cache$file)
+  same <- !is.na(hit) & cache$size[hit] == now$size & cache$mtime[hit] == now$mtime
+  same[is.na(same)] <- FALSE
+
+  info <- vector("list", length(experiments))
+  hit <- hit[same]
+  info[same] <- lapply(seq_along(hit), function(i, libtype, runs, organism, author) {
+    list(libtype = libtype[[i]], runs = runs[i], organism = organism[i],
+         author = author[i])
+  }, libtype = cache$libtypes[hit], runs = cache$samples[hit],
+  organism = cache$organism[hit], author = cache$author[hit])
+  if (any(!same)) info[!same] <- list.experiments.info(experiments[!same], dir)
+
+  removed <- !(cache$file %in% all_experiments)
+  if (any(!same) || any(removed)) {
+    # Only plain entries are stored, and not files changed the last seconds
+    # (a new change could then give the same modification time)
+    store <- which(!same & !is.na(now$mtime) &
+                     now$mtime < as.numeric(Sys.time()) - 2)
+    store <- store[vapply(info[store], function(x) {
+      is.character(x$libtype) && !anyNA(x$libtype) &&
+        is.integer(x$runs) && length(x$runs) == 1L &&
+        is.character(x$organism) && length(x$organism) == 1L && !is.na(x$organism) &&
+        is.character(x$author) && length(x$author) == 1L && !is.na(x$author)
+    }, logical(1))]
+    new <- cbind(now[store,], data.table(
+      organism = vapply(info[store], function(x) x$organism, character(1)),
+      author = vapply(info[store], function(x) x$author, character(1)),
+      libtypes = lapply(info[store], function(x) x$libtype),
+      samples = vapply(info[store], function(x) x$runs, integer(1))))
+    cache <- rbind(cache[!removed & !(file %in% now$file[!same]),], new)
+    list.experiments.cache.write(cache, cache_file)
+  }
+  return(info)
+}
+
+list.experiments.cache.columns <- function() {
+  list(file = character(), size = numeric(), mtime = numeric(),
+       organism = character(), author = character(), libtypes = list(),
+       samples = integer())
+}
+
+list.experiments.cache.read <- function(cache_file) {
+  empty <- as.data.table(list.experiments.cache.columns())
+  if (!file.exists(cache_file)) return(empty)
+  cache <- tryCatch(suppressWarnings(qs2::qs_read(cache_file, nthreads = 1)), error = function(e) NULL)
+  template <- list.experiments.cache.columns()
+  valid <- is.data.frame(cache) && identical(names(cache), names(template)) &&
+    identical(vapply(cache, typeof, ""), vapply(template, typeof, "")) &&
+    !anyNA(cache[, c("file", "size", "mtime", "organism", "author", "samples")]) &&
+    all(vapply(cache$libtypes, is.character, logical(1)))
+  if (!valid) return(empty)
+  return(as.data.table(cache))
+}
+
+list.experiments.cache.write <- function(cache, cache_file) {
+  tmp <- tempfile(".tmp_list_experiments_", tmpdir = dirname(cache_file))
+  on.exit(suppressWarnings(file.remove(tmp[file.exists(tmp)])))
+  ok <- tryCatch(suppressWarnings({
+    dir.create(dirname(cache_file), showWarnings = FALSE)
+    qs2::qs_save(cache, tmp, nthreads = 1)
+    file.rename(tmp, cache_file)
+  }), error = function(e) FALSE)
+  return(invisible(isTRUE(ok)))
+}
+
+#' Summary info of many experiments, without validation (fast)
+#'
+#' Reads every file once as plain text and parses all files together:
+#' organism and author from header lines 2 and 3, libtypes from the first
+#' column of the library table and number of samples from the line count.
+#' Only files in the standard layout written by \code{\link{save.experiment}}
+#' are parsed this way, any other file (libtype not first column, quoted
+#' commas, escapes, blank lines, values that are not plain text etc.) is
+#' read with the general reader, so the result is the same as reading
+#' each experiment with \code{read.experiment(validate = FALSE)}.
+#' @param experiments character, full paths to experiment csv files
+#' @inheritParams list.experiments
+#' @return a list with one element per experiment, each a list with
+#' libtype, runs, organism and author
+#' @keywords internal
+#' @noRd
+list.experiments.info <- function(experiments, dir) {
+  comma <- as.raw(44L)
+  n_commas <- integer(length(experiments))
+  txt <- character(length(experiments))
+  size <- file.size(experiments)
+  for (i in seq_along(experiments)) {
+    bytes <- readBin(experiments[i], "raw", size[i])
+    n_commas[i] <- sum(bytes == comma)
+    txt[i] <- tryCatch(rawToChar(bytes), error = function(e) NA_character_)
+  }
+  lines <- strsplit(txt, "\n", fixed = TRUE)
+  n <- lengths(lines)
+  ok <- !is.na(txt) & n >= 5L &
+    !grepl("\r", txt, fixed = TRUE, useBytes = TRUE) &
+    !grepl("\\", txt, fixed = TRUE, useBytes = TRUE)
+  info <- vector("list", length(experiments))
+
+  if (any(ok)) {
+    n <- n[ok]
+    lines <- unlist(lines[ok], use.names = FALSE)
+    file <- rep.int(seq_along(n), n)
+    line <- sequence(n)
+    count <- function(x) nchar(x, "bytes") -
+      nchar(gsub(",", "", x, fixed = TRUE, useBytes = TRUE), "bytes")
+    # Not plain text: read.table / fread would convert the column type
+    special <- function(x) {
+      x != "" & (grepl("^\\s|\\s$", x) | !grepl("[A-Za-z]", x) |
+        toupper(x) %in% c("NA", "NAN", "INF", "T", "F", "TRUE", "FALSE") |
+        !is.na(suppressWarnings(as.complex(x))))
+    }
+    # Info lines 1-3 (one column per file): key in field 5, value in field 6
+    head <- matrix(lines[line <= 3L], nrow = 3L)
+    field <- "(?:\"[^\",]*\"|[^\",'#]*)"
+    key_value <- paste0("^(?:", field, ",){4}(", field, "),(", field, ")(?:,",
+                        field, ")*$")
+    key <- gsub("\"", "", sub(key_value, "\\1", head, perl = TRUE), fixed = TRUE)
+    value <- gsub("\"", "", sub(key_value, "\\2", head, perl = TRUE), fixed = TRUE)
+    dim(key) <- dim(value) <- dim(head)
+    head_commas <- matrix(count(head), nrow = 3L)
+    bad <- !grepl(key_value, head, perl = TRUE) | special(key) | special(value) |
+      head_commas != rep(head_commas[1L, ], each = 3L)
+    valid <- colSums(matrix(bad, nrow = 3L)) == 0L &
+      !(colSums(key != "") == 0L & colSums(value != "") > 0L)
+    # Library table: libtype must be first column, with plain text values,
+    # and all lines the same number of columns (as the info lines)
+    header <- lines[line == 4L]
+    header_columns <- count(gsub("\"[^\"]*\"", "", header))
+    is_lib <- line > 4L
+    libtype <- substr(lines[is_lib], 1L,
+                      regexpr(",", lines[is_lib], fixed = TRUE) - 1L)
+    libtype <- factor(libtype)
+    plain <- grepl("^(\"?)[A-Za-z][A-Za-z0-9_.-]*\\1$", levels(libtype)) &
+      !special(gsub("\"", "", levels(libtype), fixed = TRUE))
+    lib_bad <- !plain[as.integer(libtype)]
+    levels(libtype) <- gsub("\"", "", levels(libtype), fixed = TRUE)
+    valid <- valid & grepl("^\"?libtype\"?,", header) &
+      !(seq_along(n) %in% file[is_lib][lib_bad]) &
+      head_commas[1L, ] == header_columns
+    uneven <- (n_commas[ok] - colSums(head_commas)) != count(header) * (n - 3L)
+    if (any(uneven & valid)) { # Commas inside quotes ? Count per line without
+      check <- which(is_lib & file %in% which(uneven & valid))
+      check <- check[count(lines[check]) != header_columns[file[check]]]
+      columns <- count(gsub("\"[^\"]*\"", "", lines[check]))
+      uneven[uneven] <- seq_along(n)[uneven] %in%
+        file[check][columns != header_columns[file[check]]]
+    }
+    valid <- valid & !uneven
+
+    organism <- ifelse(key[2L, ] == "organism", value[2L, ], "")
+    author <- ifelse(key[3L, ] == "author", value[3L, ], "")
+    libtypes <- lapply(split(libtype, factor(file[is_lib], seq_along(n))),
+                       function(x) as.character(unique(x)))
+    fast <- lapply(which(valid), function(i) {
+      list(libtype = libtypes[[i]], runs = n[i] - 4L, organism = organism[i],
+           author = author[i])
+    })
+    info[which(ok)[valid]] <- fast
+    ok[ok] <- valid
+  }
+  # Non standard files: general reader
+  info[!ok] <- lapply(experiments[!ok], list.experiments.info.single,
+                      dir = dir, validate = FALSE)
+  return(info)
 }
 
 #' An ORFik experiment to see how it looks

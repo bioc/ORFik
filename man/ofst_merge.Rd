@@ -21,7 +21,10 @@ ofst_merge(
   filter_fallback_dir = NULL,
   filter_input_summary = FALSE,
   filter_auto_memory = FALSE,
-  remove_softclips = FALSE
+  remove_softclips = FALSE,
+  base = NULL,
+  subtract = NULL,
+  filter_method = "position"
 )
 }
 \arguments{
@@ -105,7 +108,45 @@ Start, end, reference width, hard clips, insertions, deletions and splice gaps
 are unchanged. Query width is shortened; explicit qwidth/qwidth1/qwidth2
 columns, if present, are updated. Other metadata remains part of the merge
 key. Clip-only CIGARs that would become empty are rejected. Do not enable
-this for outputs that must retain original read lengths or clipping QC.}
+this for outputs that must retain original read lengths or clipping QC.
+A single input file that already has per-library score columns (a merged
+file written with keep_all_scores = TRUE) keeps them: every score column is
+summed over the rows that become identical, and the file's columns are
+returned as they are (see \code{\link{ofst_remove_softclips_file}}).}
+
+\item{base}{character path or NULL (default). Incremental pooled merge: an
+existing merged OFST file (e.g. the current master "all.ofst", sorted with
+unique keys, as written by this function) whose scores the inputs are added
+to. The base is not re-grouped: each chromosome unit of the inputs is merged
+into the base block with one linear pass, so adding a few inputs to a large
+master reads the master once instead of re-merging all its original inputs.
+The result equals a full merge of the base's inputs plus the new inputs.
+Requires \code{keep_all_scores = FALSE}, \code{sort = TRUE}, chromosome-sorted
+inputs and no soft-clip removal; never filters (aborts instead).}
+
+\item{subtract}{character paths or NULL (default). Inputs whose scores are
+subtracted from \code{base} before adding new inputs. Subtraction requires
+verified provenance from a lossless \code{mergeLibs} merge. Each subtract
+path must be a unique, unchanged input at its recorded path and must differ
+from the base and all added paths. Scores must be finite and non-negative;
+subtraction aborts if a base score would become negative. Rows whose final
+score is zero are dropped. Use the OFST store for in-place replacements.}
+
+\item{filter_method}{character, default "position". How an over-target
+merge is reduced. "position" (old behaviour): discard whole chromosome/start
+positions, lowest pooled score first. "fold": group rows by their strand-aware
+5' end (seqnames, strand, start on the plus strand / alignment end on the minus
+strand, from the CIGAR reference width or an end column) and fold the lowest
+scoring non-dominant rows into the highest scoring row of the same 5' end:
+their scores (and per-library scores) are added to it, so no reads are lost
+and every read keeps its 5' end and strand; folded reads take the dominant
+row's CIGAR (end, splices, indels; on the minus strand its leftmost start).
+If folding every non-dominant row is not enough, the folded rows with the
+lowest scores are removed (\code{max_filter_score} applies to that step only).
+Combine with \code{remove_softclips = TRUE} (applied first, when inputs are
+read) to collapse soft-clip variants without moving any read.
+The removal summary then reports rows_folded, score_moved and
+rows_removed_fallback.}
 }
 \value{
 a data.table of merged result, it is merged on all columns except "score".

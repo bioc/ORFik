@@ -25,7 +25,7 @@
 #' keep trancript names ("tx") or change to gene names ("gene")
 #' @param region a character vector (default: "mrna"), make raw count matrices
 #' of whole mrnas or one of (leaders, cds, trailers).
-#' Can also be a \code{\link{GRangesList}}, then it uses this region directly.
+#' Can also be a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}}, then it uses this region directly.
 #' Can then be uORFs or a subset of CDS etc.
 #' @param type default: "count" (raw counts matrix), alternative is "fpkm",
 #' "log2fpkm" or "log10fpkm"
@@ -45,7 +45,7 @@
 #' @param BPPARAM how many cores/threads to use? default: BiocParallel::SerialParam()
 #' @import SummarizedExperiment
 #' @export
-#' @return a \code{\link{SummarizedExperiment}} object or data.table if
+#' @return a \code{\link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}} object or data.table if
 #' "type" is not "count, with rownames as transcript / gene names.
 #' @examples
 #' ##Make experiment
@@ -132,6 +132,9 @@ colDataFromExp <- function(df, library.names = bamVarName(df)) {
   if (!is.null(df$libtype)) colData$libtype <- as.factor(df$libtype)
   if (!is.null(df$condition)) colData$condition <- as.factor(df$condition)
   if (!is.null(df$fraction)) colData$fraction <- as.factor(as.character(df$fraction))
+  # Label-independent key: SRR/ERR/DRR id, only when the experiment has run ids
+  runs <- runIDsForOutput(df, length(library.names))
+  if (!is.null(runs)) colData$Run <- runs
   return(colData)
 }
 
@@ -197,6 +200,12 @@ scoreSummarizedExperiment <- function(final, score = "transcriptNormalized",
     if (mean_collapse) {
       assay(collapsedAll) <- ceiling(assay(collapsedAll) / nlibs)
     }
+    if ("Run" %in% colnames(colData(final))) { # Collapsed column: all its runs
+      groups <- if (collapse == TRUE) as.character(final$SAMPLE) else rep("merged_all", ncol(final))
+      runs_per_group <- tapply(as.character(final$Run), groups,
+                               function(x) paste(x, collapse = ";"))
+      collapsedAll$Run <- unname(runs_per_group[colnames(collapsedAll)])
+    }
     final <- collapsedAll
   } else collapsedAll <- final
 
@@ -214,7 +223,7 @@ scoreSummarizedExperiment <- function(final, score = "transcriptNormalized",
     fpkmCollapsed <- DESeq2::fpkm(dds, robust = FALSE)
     fpkmCollapsed[is.nan(fpkmCollapsed)] <- 0
     if (score == "transcriptNormalized") {
-      normalization <- matrix(rep(rowSums2(fpkmCollapsed),
+      normalization <- matrix(rep(rowSums(fpkmCollapsed),
                                   ncol(fpkmCollapsed)),
                               ncol = ncol(fpkmCollapsed))
       fpkmTranscriptNormalized <- fpkmCollapsed / normalization
@@ -270,6 +279,8 @@ scoreSummarizedExperiment <- function(final, score = "transcriptNormalized",
 #' Always make the location of the folder directly
 #' inside the bam file directory!
 #' @param full_path Full path to countTable, default: countTablePath(df, region, count.folder)
+#' @param mean_collapse logical, default TRUE. With collapse, return mean normalized counts over the
+#' group; if FALSE, the pure sum of the collapse group.
 #' @return a data.table/SummarizedExperiment/DESeqDataset object
 #' of columns as counts / normalized counts per library, column name
 #' is name of library. Rownames must be unique for now. Might change.
@@ -520,4 +531,18 @@ metadata_count_table <- function(res, df.temp, type) {
     colData(res)$replicate <- as.factor(df.temp$rep)
   }
   return(res)
+}
+
+#' rbind two colData DataFrames, filling columns missing in one with NA
+#'
+#' Count tables made before and after run ids were added to colData
+#' (column \code{Run}) can then still be combined.
+#' @param a,b DataFrame
+#' @return DataFrame
+#' @keywords internal
+#' @noRd
+rbind_colData_fill <- function(a, b) {
+  for (cl in setdiff(colnames(b), colnames(a))) a[[cl]] <- rep(NA, nrow(a))
+  for (cl in setdiff(colnames(a), colnames(b))) b[[cl]] <- rep(NA, nrow(b))
+  rbind(a, b[, colnames(a), drop = FALSE])
 }

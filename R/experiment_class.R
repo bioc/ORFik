@@ -11,7 +11,7 @@
 #'   \item{API: ORFik supports a rich API for using the experiment, e.g., `outputLibs(experiment, type = "wig")` to load all libraries in the wig format into R, `loadTxdb(experiment)` to load the txdb (gtf) of the experiment, `transcriptWindow()` to plot metacoverage for all libraries, and `countTable(experiment)` to load count tables, etc.}
 #'   \item{Safety: Verifies that experiments contain no duplicate, empty, or non-accessible files.}
 #' }
-#' Act as a way of extension of \code{\link{SummarizedExperiment}} by allowing
+#' Act as a way of extension of \code{\link[SummarizedExperiment:SummarizedExperiment-class]{SummarizedExperiment}} by allowing
 #' more ease to find not only counts, but rather
 #' information about libraries, and annotation, so that more tasks are
 #' possible. Like coverage per position in some transcript etc.\cr\cr
@@ -155,6 +155,21 @@ setMethod("show",
           }
 )
 
+#' Get column of ORFik experiment
+#'
+#' Same result as the inherited DataFrame method, but without its
+#' method dispatch overhead (about 300 times faster), ORFik uses this
+#' in most functions.
+#' @param x an ORFik \code{\link{experiment}}
+#' @param name name of column, like libtype or filepath
+#' @return the column, NULL if it does not exist
+setMethod("$",
+          "experiment",
+          function(x, name) {
+            x@listData[[name]]
+          }
+)
+
 #' Internal nrow function for ORFik experiment
 #' Number of runs in experiment
 #' @param x an ORFik \code{\link{experiment}}
@@ -223,6 +238,7 @@ setMethod("envExp<-",
 #' @param object an ORFik \code{\link{experiment}}
 #' @return character, name of organism
 #' @family ORFik_experiment
+#' @importFrom BiocGenerics organism
 #' @export
 #' @examples
 #' # if you have set organism in txdb of ORFik experiment:
@@ -391,6 +407,28 @@ setMethod("runIDs",
             return(rep("", nrow(x)))
           }
 )
+
+#' Run ids of an experiment for output tables
+#'
+#' Per-library output tables (QC_STATS read lengths, STATS.csv, frame
+#' distributions, count table colData) are keyed by library labels
+#' (\code{bamVarName}), which change when experiment labels change. When the
+#' experiment has a \code{Run} column, these tables also get a \code{Run}
+#' column, so they can be matched to samples without the labels.
+#' @param df an ORFik \code{\link{experiment}} (or NULL)
+#' @param n integer, number of libraries the output has (one per experiment
+#'  row, in row order). If it differs from \code{nrow(df)}, NULL is returned.
+#' @return NULL if the experiment has no (non-empty) Run column, else a
+#'  character vector with one run id per row (NA where empty).
+#' @keywords internal
+#' @noRd
+runIDsForOutput <- function(df, n = if (is.null(df)) 0L else nrow(df)) {
+  if (is.null(df) || !is(df, "experiment") || !("Run" %in% colnames(df))) return(NULL)
+  runs <- as.character(df$Run)
+  runs[is.na(runs) | !nzchar(runs)] <- NA_character_
+  if (all(is.na(runs)) || length(runs) != n) return(NULL)
+  runs
+}
 
 #' Seqlevels ORFik experiment
 #' Extracted from fasta genome index

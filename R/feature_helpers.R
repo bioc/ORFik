@@ -15,6 +15,8 @@
 #' @return a named vector of number of overlaps to subject weigthed
 #'  by 'weight' column.
 #' @family features
+#' @param chunk_size integer, default 2e6. Queries longer than this are counted in chunks of this size (same result),
+#' so one overlap call never exceeds the 2^31 hit limit of IRanges.
 #' @importFrom methods as
 #' @export
 #' @examples
@@ -29,7 +31,36 @@
 #'                score=c(10, 20, 15, 5))
 #' countOverlaps(gr1, gr2)
 #' countOverlapsW(gr1, gr2, weight = "score")
-countOverlapsW <- function(query, subject, weight = NULL, ...) {
+countOverlapsW <- function(query, subject, weight = NULL, ..., chunk_size = 2e6) {
+  # Aligned reads (GAlignments, e.g. RNA-seq OFST): one C++ sweep over the reads gives the same
+  # vector (.ofst_regions_counts(), no hit list); NULL where it does not apply
+  if (is(subject, "GAlignments") && (is(query, "GRangesList") || is(query, "GRanges"))) {
+    args <- list(...)
+    if (length(args) == 0 || (identical(names(args), "ignore.strand") && is.logical(args$ignore.strand) &&
+                              length(args$ignore.strand) == 1 && !is.na(args$ignore.strand))) {
+      ign <- if (length(args)) args$ignore.strand else identical(attr(subject, "rna_strand"), "unstranded")
+      res <- .ofst_regions_counts_fast(list(query), subject, weight, ign)[[1]]
+      if (!is.null(res)) return(res)
+    }
+  }
+  # Very large queries (e.g. 18 M candidate ORFs of a RefSeq annotation against 20 M reads) give more than 2^31
+  # overlap hits in one findOverlaps call ("negative length vectors are not allowed"): count them in chunks.
+  if (length(query) > chunk_size) {
+    chunks <- split(seq_along(query), ceiling(seq_along(query) / chunk_size))
+    res <- unlist(lapply(chunks, function(i) countOverlapsW(query[i], subject, weight = weight, ..., chunk_size = Inf)),
+                  use.names = FALSE)
+    names(res) <- names(query)
+    return(res)
+  }
+  if (identical(attr(subject, "rna_strand"), "unstranded")) {
+    args <- list(...)
+    if (is.null(args$ignore.strand)) args$ignore.strand <- TRUE
+    if (is.null(weight)) return(do.call(countOverlaps, c(list(query, subject), args)))
+    hits <- methods::as(do.call(findOverlaps, c(list(query, subject), args)), "List")
+    result <- sum(extractList(getWeights(subject, weight), hits))
+    names(result) <- names(query)
+    return(result)
+  }
   if (is(subject, "covRle") | is(subject, "character")) weight <- NULL
   if (is.null(weight)) return(countOverlaps(query, subject, ...))
 
@@ -84,7 +115,7 @@ fpkm_calc <- function(counts, lengthSize, librarySize) {
 #'
 #' One window per start site, if upstream and downstream are both 0, then
 #' only the startsite is returned.
-#' @param grl a \code{\link{GRangesList}} of ranges to find regions in.
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}} of ranges to find regions in.
 #' @inheritParams windowPerGroup
 #' @inheritParams findFa
 #' @return a character vector of start regions

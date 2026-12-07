@@ -27,6 +27,8 @@ STAR.align.single(
   keep.contaminants = FALSE,
   keep.unaligned.genome = FALSE,
   keep.index.in.memory = FALSE,
+  limit.bam.sort.ram = 3e+10,
+  bam.sort = "STAR",
   verbose = TRUE,
   script.single = system.file("STAR_Aligner", "RNA_Align_pipeline.sh", package = "ORFik"),
   base.correction = FALSE
@@ -185,6 +187,24 @@ keep the index loaded. The alternative "noShared" applies to every library.
 This is useful for Mac machines especially, or other machines
 that do not support shared memory index, usually gives error: "abort trap 6".}
 
+\item{limit.bam.sort.ram}{numeric, default 30000000000 (30GB). STAR's own
+\code{--limitBAMsortRAM}, the memory budget for the genome alignment step's
+BAM-sort stage. Too low a value fails with a fatal "not enough memory for
+BAM sorting" error that -- usefully -- reports the exact value STAR actually
+needed directly in its own message, so a caller catching that specific error
+can retry with a corrected value instead of guessing.
+With \code{bam.sort = "Rsamtools"} it is the memory budget (bytes, all
+threads together) of the external sort instead.}
+
+\item{bam.sort}{character, default "STAR". Who coordinate sorts the genome
+BAM. "STAR": STAR's own sort (\code{--outSAMtype BAM SortedByCoordinate}),
+which holds the whole BAM in memory and can need several times the BAM size
+for very deep libraries. "Rsamtools": STAR writes an unsorted BAM, which is
+then sorted with \code{Rsamtools::sortBam} (htslib's samtools sort,
+multithreaded, up to 16 threads) within \code{limit.bam.sort.ram}, spilling
+to temporary files next to the output. The result has the same name
+(\code{Aligned.sortedByCoord.out.bam}) and the unsorted BAM is removed.}
+
 \item{verbose}{logical, default TRUE. Print the starting time and each
 processing step's actual inputs, outputs and tool command. STAR and fastp
 diagnostics remain visible when FALSE.}
@@ -303,6 +323,16 @@ tRNA stages set alignIntronMax=1. These differences should be considered
 when choosing a contaminant reference and custom depletion settings.
 }
 
+\section{Extra STAR arguments}{
+
+Further STAR options for the genome alignment step can be given through the
+environment variable \code{ORFIK_STAR_EXTRA_ARGS}, e.g.
+\code{Sys.setenv(ORFIK_STAR_EXTRA_ARGS = "--limitOutSJcollapsed 5000000")}
+when STAR stops with "buffer size for SJ output is too small". The value is
+split on whitespace and appended last to the genome step's STAR call
+(depletion steps are unchanged). Unset or empty means no change.
+}
+
 \section{Index considerations}{
 
 The bundled \code{\link{STAR.index}} script uses sjdbOverhang=72 when a GTF
@@ -313,9 +343,9 @@ that its default of 100 usually also works well; a value above footprint
 length is not by itself a reason to reject an index.
 For small genomes, STAR requires genomeSAindexNbases to be scaled down
 (typically floor(min(14, log2(genome length)/2 - 1))). The bundled main-genome
-indexing command currently leaves it at STAR's default 14. Check indexing
-warnings and use a suitably configured index for yeast or other small
-genomes; the alignment wrappers cannot correct an existing index.
+indexing command computes this from the genome fasta (since 2026-10-14; earlier
+indices of small genomes were built with STAR's default 14 and may be rebuilt
+with remake = TRUE). The alignment wrappers cannot correct an existing index.
 }
 
 \examples{

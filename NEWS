@@ -1,3 +1,399 @@
+ORFik 1.29.29
+=============
+
+Soft clip removal keeps per-library score columns
+-------------------------------------------------
+
+    o New ofst_remove_softclips_file(path, out = path): strips the soft clip
+      (S) operations of an OFST file and sums every score column (the total
+      "score" and, in merged files written with keep_all_scores = TRUE, each
+      per-library column) over the rows that become identical. Column names,
+      order and types are kept (factor or character CIGAR); coordinates,
+      coverage and counts are unchanged. Atomic replace (temporary file next
+      to the output, then rename), optional keep_mtime; a file without soft
+      clips is not rewritten. CIGARs are stripped on their unique strings and
+      grouped by integer codes (as the fold units engine).
+    o ofst_merge(remove_softclips = TRUE) / mergeLibs on ONE input file that
+      has per-library score columns now uses the same path and keeps those
+      columns (before, they became merge keys). Other merges are unchanged.
+
+ORFik 1.29.28
+=============
+
+Faster read counts of aligned reads (RNA-seq count tables), same numbers
+-----------------------------------------------------------------------
+
+    o countOverlapsW(<GRangesList | GRanges>, <GAlignments>) now counts in
+      one C++ sweep over the reads (internal .ofst_regions_counts(),
+      ofst_range_counts_cpp()): identical vectors (values, type, names) to
+      the findOverlaps path, i.e. a read counts once per transcript when one
+      of its reference blocks (CIGAR M/=/X/D; N splits blocks) overlaps an
+      exon by >= 1 base, strand aware ("*" matches both; "unstranded" RNA
+      libraries ignore strand), collapsed reads weighted by score.
+      makeSummarizedExperimentFromBam() / countTable_regions(lib.type =
+      "ofst") use it automatically. Exon borders of all regions form one
+      segment index, so .ofst_regions_counts(list of regions, reads) counts
+      e.g. mrna, leaders, cds and trailers in one pass.
+      Benchmark (4 count regions, human GRCh38 / yeast R64): 101 M-read human
+      library 365 s and 29.6 GB peak to ~25-75 s and 4.6 GB; 2.3 M-read
+      library 8.3 s to 1.2 s. No hit list is built, so memory no longer grows
+      with reads x isoforms.
+    o Fallback to the previous path (same result): paired-end alignments,
+      fractional weights, zero-width exons, extra findOverlaps arguments
+      (type, maxgap, ...), unknown CIGAR operations, integer sums beyond the
+      integer range. options(ORFik.fast_range_counts = FALSE) switches the
+      fast path off. Tests: test_ofst_range_counts.R.
+
+ORFik 1.29.27
+=============
+
+DEG/DTEG: lfcShrink default "ashr", DESeq2 issue 136 warning (behaviour change)
+-----------------------------------------------------------------------------
+
+    o DEG.analysis(), DTEG.analysis(), DEG_model_results(): default
+      lfcShrinkType is now "ashr" when the ashr package is installed
+      (new Suggests), else "normal" as before. Reason: DESeq2 GitHub issue
+      136. When a design group has >= 7 libraries, DESeq() replaces outlier
+      counts; lfcShrink(type = "normal" | "apeglm") then refits the LFCs on
+      the ORIGINAL counts while the p-values come from the replaced fit, so
+      significant genes can get a shrunken LFC of the wrong sign. "ashr" only
+      uses the reported LFC and SE and is consistent. ashr was not slower
+      than "normal" in benchmarks (4 to 180 libraries).
+    o With lfcShrinkType "normal" / "apeglm", a warning is given when DESeq2
+      replaced counts and the installed DESeq2 is < 1.55.1 (all released
+      versions with lfcShrink are affected). From DESeq2 1.55.1 ORFik passes
+      lfcShrink(useReplaced = TRUE) instead. lfcShrinkType = "ashr" without
+      the ashr package warns and falls back to "normal".
+    o Bug fix: DTEG.analysis() ignored its lfcShrinkType argument (the Ribo
+      and RNA LFCs were always shrunken with "normal").
+    o Bug fix: DTEG.analysis() default pairs used all design columns instead
+      of target.contrast (as documented), so with a design of several
+      columns it compared levels of different columns and failed.
+
+ORFik 1.29.26
+=============
+
+Technical runs are summed before differential expression
+--------------------------------------------------------
+
+    o New DE_collapse_technical() and DE_technical_unit(): sequencing runs of
+      one library (same "Experiment" / SRA library, or any unit given) are
+      summed into one library before DESeq2. Counting runs as biological
+      replicates underestimates the variance and gives false positives
+      (e.g. PRJNA450369: 1,215 calls with runs as replicates, 0 after summing).
+    o DEG.analysis() gains technical.unit, DTEG.analysis() technical.unit.rfp /
+      technical.unit.rna. Default: the experiment's "Experiment" column when it
+      has one (behaviour change for such experiments), else no collapsing.
+
+ORFik 1.29.25
+=============
+
+One-pass derived formats for several libraries
+----------------------------------------------
+
+    o ofst_derive_experiment() (internal) now takes experiments with several
+      point OFST libraries (group tracks, one library per metadata group):
+      covRleList, covRle and bigWig per library and one count table per region
+      over all libraries, identical to the separate steps. Before, only
+      one-library masters used the one-pass path.
+
+ORFik 1.29.24
+=============
+
+Fast list.experiments()
+-----------------------
+
+    o list.experiments(): all experiment files are parsed together, and a
+      per-directory cache (<dir>/.ORFik_cache/list_experiments.qs2, keyed on
+      file size + mtime) makes repeated calls fast (2762 experiments: 4.9 s
+      to 0.05 s warm). Switch off with
+      options(ORFik.list.experiments.cache = FALSE). A read-only directory or
+      a broken cache is silently not used.
+    o list.experiments(validate = TRUE): validates the library tables
+      directly instead of building experiment objects (about 40 s to 2 s);
+      errors now carry the plain read.experiment() message, BPPARAM is no
+      longer used.
+    o New `$` method for experiment (direct list access, ~100x faster),
+      which also speeds up read.experiment(validate = TRUE).
+
+ORFik 1.29.23
+=============
+
+P-site offsets: frame class from the CDS body, evidence-only check (behaviour change)
+-------------------------------------------------------------------------------------
+
+    o detectRibosomeShifts(): the start codon change point now searches only
+      offsets in the frame class of the 5' ends in the CDS bodies (CDS
+      positions 18 .. width - 30, new argument cds.frame = TRUE). Before, the
+      class came from the 40 nt start codon window (-30..9), which is mostly
+      5' UTR and initiation peak; in a 262 library review this window's class
+      differed from the CDS body in 83% of the out-of-frame offsets. Lengths
+      with < 200 CDS reads or no dominant class keep the window class.
+    o changePointAnalysis(frame =): up and downstream windows use the same
+      frame class, only a rise counts (a drop at the edge of the range was
+      chosen as easily as a rise and gave junk offsets such as -17 / -8), the
+      split range is -15..-9 (the check can still choose -18..-6 with a clear peak) and the penalty is centered on the typical offset
+      of the class (-12 / -11 / -13). Always returns an integer.
+    o shift_check() / shift_check_library() (check.shifts = TRUE):
+      - low_contrast and other lengths without evidence are never rewritten
+        (no library / sibling consensus guesses, no lone noise peaks);
+      - a clear peak needs >= 20 reads (min.peak.reads);
+      - frame calls need >= 20,000 CDS reads (min.cds.reads, was 200), or a
+        strong frame (share >= 0.5, >= 2x the second) from 2,000 reads;
+      - candidates are -18..-6 (candidate.offsets), separate from the
+        plausible range -15..-9; a candidate outside it needs a clear peak;
+      - larger (codon) moves need a clear TIS peak or agreeing TIS and TTS
+        peaks, frame fixes otherwise move at most 2 nt;
+      - frame.only = TRUE (default for prokaryotes in
+        shiftFootprintsByExperiment(), new shift_is_prokaryote()) only
+        corrects the frame: 5' end start codon peaks do not identify the codon
+        in MNase libraries.
+      The check is per library and mapper branch; callers with two branches
+      should decide once and reuse the table (massiveNGSpipe copies the
+      all-mapper offsets to the unique branch).
+    o detectRibosomeShifts_new(): fast path takes the frame class from CDS
+      positions 18..149 of its periodicity window.
+    o Validation: offsets re-detected on 244 libraries / 126 studies of the
+      2026-12-01 review set (unique mappers, 2,170 library x length) and
+      compared with independent CDS-body frame and start+stop codon peaks.
+      Eukaryotes (1,306 lengths), 1.29.22 -> 1.29.23 change point: offset in
+      the CDS frame class 70.6% -> 100% (749 periodic), codon confirmed
+      76.6% -> 93.0% (256), junk offsets (-18..-16, -8..-2) 96 -> 0. With the
+      check: frame 100% -> 100%, codon 93.8% -> 94.1%, junk 3 -> 0; no control
+      length moved out of frame. Prokaryotes (864): frame 44.3% -> 100%
+      (537 periodic), junk 208 -> 0 (codon not testable from 5' ends).
+
+ORFik 1.29.22
+=============
+
+Codon register gate for codon-level analyses
+--------------------------------------------
+
+    o codon_register_ok(x, flags): reads a per library P-site register flag
+      table (Run, mapper, codon_register_bad, share_contradicted; csv with an
+      optional "#" version line, or fst) and returns which libraries are safe
+      for codon-level work. An offset can have the right frame but the wrong
+      codon (e.g. -11 vs -14 at 29 nt); frame QC cannot see this.
+    o codon_dwell(register_gate = c("exclude", "warn", "off"),
+      register_flags = NULL): runs the gate first. With a flag table
+      (register_flags, option "ORFik.codon_register_flags" or the experiment's
+      QC_STATS/codon_register_flags.csv) flagged libraries are excluded with a
+      warning that lists them ("warn" keeps them). Without a flag table nothing
+      changes.
+    o Bug fix: codon_dwell() (glm) crashed with a segfault when OpenMP ran
+      fewer threads than requested (e.g. OMP_THREAD_LIMIT < threads): the
+      Hessian merge read the empty buffers of threads that never ran.
+
+ORFik 1.29.21
+=============
+
+    o shift_study_register() / shift_register_apply() (internal, not wired in): review fixes. NA current
+      offsets no longer crash apply (replaced and recorded as changes); ties in frame shares or stop bins
+      give no library support (a library must uniquely favour a candidate), the support gate has its own
+      hold ("hold_stop_not_reproducible"); flat start evidence is no longer reported as agreeing; empty
+      inputs return zero-row tables with all columns. Documented: cytosolic libraries only (mito not supported).
+
+ORFik 1.29.20
+=============
+
+P-shift: study register rule from the stop codon (internal, not used by the pipeline yet)
+------------------------------------------------------------------------------------------
+
+    o shift_study_register() / shift_register_apply() (internal): one P-site offset per study x read
+      length. The frame class comes from the pooled CDS frame shares of the study's libraries; within
+      it, candidates are ranked by the stop codon last-sense peak (5' end at offset - 3), with the start
+      codon peak as a check. Weak stop contrast or disagreeing anchors hold the length (current offsets
+      kept). Not called by shiftFootprintsByExperiment(): no behaviour change.
+
+ORFik 1.29.19
+=============
+
+P-shift: mis-shift check and per read length correction in the first pass
+-------------------------------------------------------------------------
+
+    o detectRibosomeShifts(check.shifts = TRUE, plausible.offsets =
+      shift_plausible_offsets()) checks every detected offset per read length
+      against the unshifted 5' ends: CDS frame (whole CDS bodies), start codon
+      (TIS) and stop codon (TTS) peaks. A length is flagged when its offset is
+      outside the plausible range (eukaryotes -15..-9, prokaryotes -22..-6),
+      puts the P-sites out of the dominant CDS frame, is contradicted by
+      agreeing TIS and TTS peaks, or has no supporting evidence. Flagged
+      lengths get a new offset under the frame constraint (the CDS frame of a
+      periodic length fixes the offset modulo 3): the in-class TIS peak, the
+      TTS peak, the sibling (study) consensus, or the in-class offset closest
+      to the typical one; a correction never lowers frame 0. Unflagged lengths
+      keep the detected offset. Decisions are in attribute "shift_check".
+      check.shifts = FALSE gives the previous detection.
+    o shiftFootprintsByExperiment(check.shifts = TRUE, mito = check.shifts):
+      lengths of a library without own evidence fall back to the sibling
+      consensus of the study (only those libraries are shifted again);
+      libraries whose fraction marks mitoribosome profiling (first "_" token
+      mito/mitochondrial/...) get offsets from mitochondrial CDS frames
+      (11..13 nt). All decisions are written to pshifted/shift_check.csv.
+      Libraries given in shift.list are used as given.
+
+ORFik 1.29.18
+=============
+
+Run ids in per-library output tables
+------------------------------------
+
+    o When the experiment has a Run column (SRR/ERR/DRR ids), per-library
+      outputs also carry a Run column, so they can be matched to samples
+      without the labels (bamVarName), which change when experiment labels
+      change: count table colData (makeSummarizedExperimentFromBam,
+      countTable_regions, QCreport, ofst_derive), QC_STATS/readLengths.csv
+      (readLengthTable), QC_STATS/STATS.csv (alignmentFeatureStatistics) and
+      orfFrameDistributions(). Run is the last column; all existing columns
+      and names are unchanged, and experiments without run ids give the same
+      output as before. Collapsed count tables list all runs of a group
+      (";"-separated). DTEG analysis combines RFP/RNA count tables made
+      before and after this change (missing Run filled with NA).
+    o Bug fix: readLengthTable(output.dir = NULL) (the default) failed.
+
+Optimized annotation files
+--------------------------
+
+    o Bug fix: makeTxdbFromGenome(optimize = TRUE) named the ORFik_optimized
+      files after the txdb path (<gtf>.db_<time>_cds.qs), while loadRegion()
+      and optimizedTranscriptLengths() looked for <gtf>_<time>_cds.qs, so the
+      optimized files were never used. The writer now uses <gtf>_<time>, and
+      the reader also accepts the legacy <gtf>.db_<time> and old
+      <gtf without extension>_<time> prefixes.
+
+Library loading
+---------------
+
+    o Bug fix: outputLibs(force = FALSE), used by countTable_regions() and
+      makeSummarizedExperimentFromBam(), reused any S4 variable in envExp(df)
+      with a matching library name. Experiments with colliding names (e.g. the
+      merged masters of one organism, or all vs unique mappers of the same
+      experiment) silently got the previously loaded libraries. A variable is
+      now only reused if its "filepath", "exp" and "unique_mappers"
+      attributes match; otherwise the library is reloaded.
+
+ORFik 1.29.17
+=============
+
+Bioconductor devel compatibility
+--------------------------------
+
+    o Bug fix for GenomicRanges >= 1.65.2 (Bioconductor 3.24): as.data.frame() of
+      a GRanges now returns names(x) as a "names" column instead of row names, so
+      a "names" meta column appeared twice. gSort()/sortPerGroup() then kept the
+      transcript names instead of the ORF names (tx1 instead of tx1_1), and
+      assignFirst/LastExonsStopSite() failed ("Can't assign to the same column
+      twice"). Internal grDT() drops range names before conversion; used in
+      gSort, assignFirstExonsStartSite, assignLastExonsStopSite,
+      unlistToExtremities, findMaxPeaks, removeTxdbExons, import.fstwig and
+      export.bedo (which no longer writes a names column on new Bioconductor).
+    o Tests: detect_ribo_orfs tests no longer leave libraries in .GlobalEnv; the
+      real-signal OFST scratch test is skipped on CRAN/Bioconductor builders.
+    o Rd files regenerated for countOverlapsW, detect_ribo_orfs,
+      detectRibosomeShifts_new and detectRibosomeShifts_index.
+
+Codon dwell times
+-----------------
+
+    o New codon_dwell(): log relative ribosome dwell time per codon at offsets
+      around the A site (default -10..+5 codons), per library. Profiled-gene
+      quasi-Poisson GLM (gene effects removed exactly by conditioning on gene
+      totals, Fisher scoring on beta only, gene-clustered sandwich SEs),
+      sum-to-zero betas per offset, in-sample and held-out deviance explained.
+      C++ kernel with OpenMP threads. method = "ratio" gives the codon_usage()
+      (mean_txNorm) estimate for the P and A site.
+    o New codon_dwell_design(): the sequence-only design (built once per
+      annotation, reusable across libraries) and codon_dwell_plot() (offset x
+      codon heatmap, or bars at one offset with 95% CI).
+    o codon_dwell(end_bias = TRUE): optional footprint end bias correction
+      (choros-style technical terms). P-sites are split by read length and
+      P-site frame; per read length, the nucleotides at and next to the 5' and
+      3' read ends (and the flanking cut-site nucleotides) are fitted within
+      codon positions, where dwell and gene flux cancel, and reads are
+      reweighted before the codon fit. Needs the read lengths ("size" column of
+      pshifted ofst files) and the P-site offsets (shifts, default
+      shifts_load(df)). end_bias = TRUE models 3 nt per end plus the flanking
+      cut-site nt; an integer 1..6 sets the number of nt. Attribute "end_bias"
+      holds the end terms. On eIF5A / DOHH KO and WT libraries (PRJNA545625)
+      the spread of betas at the footprint-end offsets shrinks (-6: 40 %,
+      -5: 46 %, +3: 18 %, +4: 38 %, +5: 48 %), interior offsets (-4..+2) stay
+      within +-11 %, and the Pro effects at E and P stay (eIF5A KO - WT at P:
+      0.171 -> 0.180).
+    o codon_dwell(): P-sites are mapped to codons through a genome position
+      index stored in the design (findInterval on sorted CDS exons, overlapping
+      CDSs in layers, one C++ pass) instead of findOverlaps +
+      pmapToTranscriptF. The counts are identical and mapping is 4-5x faster
+      (21.5M CDS P-sites on a loaded host: 12-13 s -> 2-4 s).
+      The fit starts from marginal ratio estimates and refreshes the Hessian
+      until the step is below 0.02 (fewer information-matrix passes, same
+      optimum, |delta beta| < 1e-9). End to end, a 21.5M CDS P-site library at
+      4 threads takes 7.6-8.9 s instead of 26 s (27-32 s on the same loaded
+      host). Designs saved by older versions get the index built on the fly.
+
+Other changes merged in 1.29.17
+-------------------------------
+
+    o findFromPath(): a unique file-name match wins over directory-name hits
+      (template experiments with non-unique names).
+    o coveragePerTiling(): opt-in keep.names = "factor" keeps names in the data.table.
+    o STAR alignment: optional ORFIK_STAR_EXTRA_ARGS environment variable for the genome step.
+    o Fast derived formats: ofst_derive() writes covRleList, covRle, bigWig and count
+      tables in one pass (Rle kernel, parallel bigWig writer, OFST block index).
+    o OFST store: incremental merges (mergeLibs(base, subtract), ofst_store_*()),
+      delta updates and streaming export (uses fst::concat_fst when available).
+
+ORFik 1.29.16
+=============
+
+Ribo-seq ORF detection
+----------------------
+
+    o detect_ribo_orfs(): about 3x faster per library on covRle input (HEK293 MANE
+      candidates, 100 merged libraries: 30 s -> 9.5 s; tables identical). ORF,
+      upstream and downstream statistics are computed in one C++ pass over the
+      covRle runs (orfStatsCovRleCPP) instead of a per-nucleotide data.table, gene
+      names are joined with chmatch, and with several libraries the annotation-only
+      columns (start codons, transcript positions) are computed once.
+    o detect_ribo_orfs(upstream_filter = "non_annotated"): new option that skips
+      the upstream-window rule for annotated CDSs (default "all" = old behaviour).
+    o Bug fix: rows of transcripts without a gene symbol could be misaligned in
+      the prediction table (merge(all.x, sort = FALSE) moved them to the end).
+
+Transcript mapping and accessors
+-------------------------------
+
+    o Bug fix: empty transcript ranges (end = start - 1) map again to empty genomic
+      ranges, as before the C++ rewrite. windowPerGroup() upstream of an ORF that
+      starts at transcript position 1 or 2 failed with "Transcript query
+      coordinates are out of bounds", which made detect_ribo_orfs() fail on
+      full candidate sets.
+    o Mapping validation, mixed-strand preparation, interval reduction and
+      output factories now run in C++ bindings. A standalone C++11 header
+      separates coordinate logic from R/Rcpp objects; input storage is borrowed.
+      Full-call and storage-representation benchmarks, original baselines and
+      reproduction notes live in benchmark/transcript_mapping/.
+
+    o Paired transcript mapping borrows integer inputs and writes final output
+      vectors directly. Long ordered exon searches use binary lookup; short
+      and irregular groups retain bounded linear searches.
+    o Mapping checks transcript boundaries, empty inputs, coordinate overflow,
+      paired chromosomes and scalar references. Unmappable genomic queries
+      retain the existing sentinel; invalid transcript queries report errors.
+    o The to-transcript wrapper reads unlisted strand and partition offsets
+      directly. Group strand/sequence accessors index Rle values before
+      expansion only for large, exon-rich lists, retaining the small-list path.
+
+Coverage performance
+--------------------
+
+    o coverageByTranscriptFST batches chromosome-aware page/exon joins and
+      shares bounded reads of nearby page slices within a call. Input exon
+      order, requested column order, strand reversal and independent result
+      tables are preserved. Indexes/pages are reread on every call.
+    o coverage_to_dt expands positive coverage runs directly, avoiding a
+      one-base IRanges object per output row. Counts, gene factors, positions,
+      frame columns and empty-coverage warnings are preserved.
+
 ORFik 1.0.0
 -----------------------
 

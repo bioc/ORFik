@@ -8,6 +8,24 @@ df_z <- ORFik.template.experiment.zf()
 
 dir <- system.file("extdata/Homo_sapiens_sample", "", package = "ORFik")
 exper <- "ORFik"
+
+test_that("library type guessing ignores misleading directory names", {
+  files <- c("RNA_WT_rep1.ofst", "PAS_WT_rep1.ofst", "RFP_WT_rep1.ofst",
+             "CAGE_WT_rep1.ofst")
+  for (d in c("/data", "/data/playground-Ribo-RNA-matching/sample")) {
+    expect_equal(ORFik:::findFromPath(file.path(d, files), ORFik:::libNames()),
+                 c("RNA", "PAS", "RFP", "CAGE"))
+  }
+  # Template experiment copied below such a directory keeps unique rows
+  root <- file.path(tempfile(), "hakon-playground-Ribo-RNA-matching")
+  dir.create(root, recursive = TRUE)
+  file.copy(list.files(dir, pattern = "\\.ofst$", full.names = TRUE), root)
+  tmpl <- create.experiment(root, "tmpl", txdb = "", fa = "",
+                            organism = "Homo sapiens", saveDir = NULL,
+                            types = "ofst")
+  expect_equal(sort(unique(tmpl[-(1:4), 1])), c("CAGE", "PAS", "RFP", "RNA"))
+  unlink(dirname(root), recursive = TRUE)
+})
 txdb <- system.file("extdata/references/homo_sapiens",
                     "Homo_sapiens_dummy.gtf.db", package = "ORFik")
 fa <- system.file("extdata/references/homo_sapiens",
@@ -49,6 +67,11 @@ test_that("Experiment slot access works as intended", {
 
 test_that("output organism correctly", {
   expect_equal(organism(df), "Homo sapiens")
+})
+
+test_that("organism generic is imported, so the method is exported without attaching ORFik", {
+  imports <- getNamespaceImports("ORFik")
+  expect_true("organism" %in% unlist(imports[names(imports) == "BiocGenerics"]))
 })
 
 test_that("symbols work correctly", {
@@ -171,3 +194,29 @@ test_that("filepath find correct paths", {
 
 
 
+
+test_that("outputLibs(force = FALSE) never reuses same-named libraries of other files", {
+  df <- ORFik.template.experiment()
+  df <- df[df$libtype == "RFP", ]
+  env <- new.env()
+  envExp(df) <- env
+  df2 <- df
+  df2@listData$filepath <- rev(df$filepath) # same library names, other files
+  expect_identical(bamVarName(df), bamVarName(df2))
+  bp <- BiocParallel::SerialParam()
+  suppressMessages(outputLibs(df, force = FALSE, BPPARAM = bp))
+  first <- get(bamVarName(df)[1], envir = env)
+  expect_identical(attr(first, "filepath"), df$filepath[1])
+  # Same files: reused, not reloaded
+  expect_message(outputLibs(df, force = FALSE, BPPARAM = bp), NA)
+  # Other files with colliding names: reloaded
+  suppressMessages(outputLibs(df2, force = FALSE, BPPARAM = bp))
+  expect_identical(attr(get(bamVarName(df)[1], envir = env), "filepath"),
+                   df2$filepath[1])
+  # countTable_regions (loads with force = FALSE) must count df2's files
+  a <- suppressMessages(countTable_regions(df, NULL, regions = "cds", BPPARAM = bp))
+  b <- suppressMessages(countTable_regions(df2, NULL, regions = "cds", BPPARAM = bp))
+  ca <- SummarizedExperiment::assay(a$cds)
+  cb <- SummarizedExperiment::assay(b$cds)
+  expect_equal(unname(cb), unname(ca[, rev(seq_len(ncol(ca)))]))
+})

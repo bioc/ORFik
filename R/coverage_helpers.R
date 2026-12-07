@@ -58,9 +58,9 @@ windowPerTranscript <- function(txdb, reads, splitIn3 = TRUE,
 #' Per transcript part, bin them all to windowSize (default 100),
 #' and make a data.table, rows are positions, useful for plotting with ORFik
 #' and ggplot2.
-#' @param leaders a \code{\link{GRangesList}} of leaders (5' UTRs)
-#' @param cds a \code{\link{GRangesList}} of coding sequences
-#' @param trailers a \code{\link{GRangesList}} of trailers (3' UTRs)
+#' @param leaders a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}} of leaders (5' UTRs)
+#' @param cds a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}} of coding sequences
+#' @param trailers a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}} of trailers (3' UTRs)
 #' @param is.sorted logical (FALSE), is grl sorted. That is + strand groups in
 #' increasing ranges (1,2,3), and - strand groups in decreasing ranges (3,2,1)
 #' @inheritParams windowPerTranscript
@@ -442,8 +442,8 @@ coverageScorings <- function(coverage, scoring = "zscore",
 #' coverage() function.
 #' So delete the score column or set weight to something else if this
 #' is not wanted.
-#' @param grl a \code{\link{GRangesList}} of 5' utrs, CDS, transcripts, etc.
-#' @param reads a \code{\link{GAlignments}}, \code{\link{GRanges}}, or
+#' @param grl a \code{\link[GenomicRanges:GRangesList-class]{GRangesList}} of 5' utrs, CDS, transcripts, etc.
+#' @param reads a \code{\link[GenomicAlignments:GAlignments-class]{GAlignments}}, \code{\link[GenomicRanges:GRanges-class]{GRanges}}, or
 #' precomputed coverage as \code{\link{covRle}} (one for each strand) of
 #' RiboSeq, RnaSeq etc.\cr Weigths for scoring is default the 'score'
 #' column in 'reads'. Can also be random access paths to bigWig or fstwig file.
@@ -455,7 +455,10 @@ coverageScorings <- function(coverage, scoring = "zscore",
 #' names (genes column) will be a factor column, if FALSE it will be an
 #' integer column (index of gene), so first input grl element is 1. Dropping names
 #' gives ~ 20 \% speedup. If drop.zero.dt is FALSE, data.table will not
-#' return names, will use index (to avoid memory explosion).
+#' return names, will use index (to avoid memory explosion).\cr
+#' Set to "factor" to always return the genes column as a factor of the
+#' names of grl (levels in input order), also when drop.zero.dt is FALSE.
+#' The factor stores the same integer index, so memory usage is unchanged.
 #' @param as.data.table a logical (FALSE), return as data.table with 2 columns,
 #' position and count.
 #' @param withFrames a logical (FALSE), only available if as.data.table is
@@ -522,6 +525,11 @@ coveragePerTiling <- function(grl, reads, is.sorted = FALSE,
                               withFrames = FALSE, weight = "score",
                               drop.zero.dt = FALSE, fraction = NULL) {
   if (!is.null(fraction)) stopifnot(length(fraction) == 1)
+  names_as_factor <- identical(keep.names, "factor")
+  if (!names_as_factor && !(is.logical(keep.names) && length(keep.names) == 1 &&
+                            !is.na(keep.names)))
+    stop("keep.names must be TRUE, FALSE or 'factor'")
+  keep.names <- names_as_factor || keep.names
   if (!is.sorted) grl <- sortPerGroup(grl)
 
   if (is(reads, "character")) {
@@ -532,7 +540,11 @@ coveragePerTiling <- function(grl, reads, is.sorted = FALSE,
     coverage <- coverageByTranscriptC(reads, grl)
   } else {
     score.defined <- is.numeric(weight) | (weight[1] %in% colnames(mcols(reads)))
-    if (score.defined) {
+    # Point reads (5' ends, P-sites) into a table: map them straight to window positions instead of building
+    # genome coverage per call; same table, NULL when the fast path does not apply (speed_20261130).
+    coverage <- if (score.defined && as.data.table) coverage_points_per_tiling(grl, reads, weight)
+    if (!is.null(coverage)) {
+    } else if (score.defined) {
       seqinfo.is.correct <- identical(seqlengths(reads), seqlengths(grl)) & !anyNA(seqlengths(grl))
       coverage <- coverageByTranscriptW(reads, grl, weight = weight,
                                         seqinfo.x.is.correct = seqinfo.is.correct)
@@ -543,11 +555,56 @@ coveragePerTiling <- function(grl, reads, is.sorted = FALSE,
   if (as.data.table) {
     return(coverage_to_dt(coverage, keep.names = keep.names,
                           withFrames = withFrames, weight = weight,
-                          drop.zero.dt = drop.zero.dt, fraction = fraction))
+                          drop.zero.dt = drop.zero.dt, fraction = fraction,
+                          names_as_factor = names_as_factor))
   }
   if (!is.null(fraction)) metadata(coverage) <- list(fraction = fraction)
 
   return(coverage)
+}
+
+#' Coverage of 1 nt reads per tiled window, without genome coverage
+#'
+#' Same values, types and names as \code{coverageByTranscriptW(reads, grl, weight)} for what
+#' \code{coverage_to_dt()} reads (the run encoding of the returned CompressedRleList can merge runs
+#' across exon borders): each read is mapped to its window position directly
+#' (findOverlaps on the exons, strand aware, minus strand counted from the exon end) and the weights
+#' are summed with \code{coverage()} on the concatenated window axis. Returns NULL (caller uses the
+#' genome coverage path) unless: reads is a stranded GRanges of width 1 on "+"/"-", every exon is on
+#' "+"/"-" and starts at >= 1 and ends inside the seqlength when it is known, and integer weights cannot overflow.
+#' @param grl GRangesList, sorted per group
+#' @param reads GRanges
+#' @param weight column name of mcols(reads) or numeric (length 1 or length(reads))
+#' @return CompressedRleList or NULL
+#' @noRd
+coverage_points_per_tiling <- function(grl, reads, weight) {
+  if (!is(reads, "GRanges") || !is(grl, "GRangesList") || length(grl) == 0) return(NULL)
+  if (identical(attr(reads, "rna_strand"), "unstranded")) return(NULL)
+  if (length(reads) == 0 || any(width(reads) != 1L) || !all(as.integer(strand(reads)) %in% 1:2)) return(NULL)
+  w <- if (is.character(weight)) mcols(reads)[[weight[1]]] else weight
+  if (!(is.integer(w) || is.double(w)) || !(length(w) %in% c(1L, length(reads))) || anyNA(w)) return(NULL)
+  ex <- unlist(grl, use.names = FALSE)
+  ex_strand <- as.integer(strand(ex))
+  if (!all(ex_strand %in% 1:2)) return(NULL)
+  # unknown seqlengths are inferred by the genome path from the reads and windows, so only known ones can clip
+  sl <- seqlengths(reads)[as.character(seqnames(ex))]
+  if (any(start(ex) < 1L) || any(end(ex) > sl, na.rm = TRUE)) return(NULL)
+  if (is.integer(w) && sum(as.numeric(w)) * (if (length(w) == 1L) length(reads) else 1) > .Machine$integer.max)
+    return(NULL)
+  ex_w <- width(ex)
+  total <- sum(as.numeric(ex_w))
+  if (total > .Machine$integer.max) return(NULL)
+  ex_off <- cumsum(ex_w) - ex_w
+  hits <- findOverlaps(reads, ex)
+  q <- queryHits(hits); h <- subjectHits(hits)
+  if (length(q) == 0) return(NULL)   # keep the genome path's type for empty input
+  pos <- start(reads)[q]
+  idx <- ex_off[h] + ifelse(ex_strand[h] == 1L, pos - start(ex)[h], end(ex)[h] - pos) + 1L
+  wq <- if (length(w) == 1L) w else w[q]
+  flat <- coverage(IRanges(idx, width = 1L), width = as.integer(total), weight = wq)
+  res <- relist(flat, PartitioningByWidth(as.integer(widthPerGroup(grl, FALSE))))
+  names(res) <- names(grl)
+  res
 }
 
 coverage_random_access_file <- function(reads, grl, withFrames, fraction = NULL) {
@@ -602,11 +659,14 @@ coverage_random_access_file <- function(reads, grl, withFrames, fraction = NULL)
 #' Convert coverage RleList to data.table
 #' @param coverage RleList with names
 #' @inheritParams coveragePerTiling
+#' @param names_as_factor logical, default FALSE. If TRUE (and coverage has
+#' names), return genes as a factor of names also when drop.zero.dt is FALSE.
 #' @return a data.table with column names c("count" [numeric or integer],
 #'  "genes" [integer], "position" [integer])
 coverage_to_dt <- function(coverage, keep.names = TRUE,
                            withFrames = FALSE, weight = "score",
-                           drop.zero.dt = FALSE, fraction = NULL) {
+                           drop.zero.dt = FALSE, fraction = NULL,
+                           names_as_factor = FALSE) {
   if (drop.zero.dt) { # Drop 0 count rows
     if (!keep.names) names(coverage) <- seq.int(length(coverage))
     runV <- unlist(runValue(coverage), use.names = FALSE)
@@ -622,13 +682,16 @@ coverage_to_dt <- function(coverage, keep.names = TRUE,
     }
     runV <- runV[runV > 0]
     runV <- rep.int(runV, width(ir))
-    ir <- unlist(tile(ir, width = 1))
+    # Expand runs directly instead of constructing a one-base range per row.
+    run_widths <- width(ir)
+    positions <- rep.int(start(ir) - 1L, run_widths) + sequence(run_widths)
+    gene_names <- rep.int(names(ir), run_widths)
     count <- data.table(count = runV) #
     if (keep.names) {
-      count[, `:=`(genes = factor(names(ir)), position = start(ir))]
+      count[, `:=`(genes = factor(gene_names), position = positions)]
     } else {
-      count[, `:=`(genes = as.integer(names(ir)),
-                   position = start(ir))]
+      count[, `:=`(genes = as.integer(gene_names),
+                   position = positions)]
     }
   } else { # Keep all 0 count rows
     window_size <- unique(lengths(coverage))
@@ -644,6 +707,14 @@ coverage_to_dt <- function(coverage, keep.names = TRUE,
       count[, position := seq_len(.N), by = genes]
     } else { # all same size
       count[, position := rep.int(seq.int(window_size), length(coverage))]
+    }
+    gene_names <- names(coverage)
+    if (names_as_factor && !is.null(gene_names)) {
+      # Same integer codes as the index, so no extra memory per row
+      gene_levels <- unique(gene_names)
+      gene_codes <- match(gene_names, gene_levels)
+      count[, genes := structure(gene_codes[genes], levels = gene_levels,
+                                 class = "factor")]
     }
   }
   if (withFrames) {
@@ -775,7 +846,7 @@ regionPerReadLength <- function(grl, reads, acceptedLengths = NULL,
 #' are of all of valid length!
 #' @inheritParams startRegion
 #' @inheritParams coveragePerTiling
-#' @param reads a \code{\link{GAlignments}}, \code{\link{GRanges}}, or
+#' @param reads a \code{\link[GenomicAlignments:GAlignments-class]{GAlignments}}, \code{\link[GenomicRanges:GRanges-class]{GRanges}}, or
 #' precomputed coverage as \code{\link{covRleList}}
 #' (where names of covRle objects are readlengths) of
 #' RiboSeq, RnaSeq etc. \cr Weigths for scoring is default the 'score'
