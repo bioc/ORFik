@@ -134,38 +134,16 @@ grDT <- function(x) {
 #' group.
 #' @keywords internal
 gSort <- function(grl, decreasing = FALSE, byStarts = TRUE) {
-  if (length(grl) == 0) return(GRangesList())
-
-  DT <- grDT(grl)
-  DT$group_name <- NULL
-  group <- NULL # for not getting warning
-  if (decreasing) {
-    if (byStarts) {
-      DT <- DT[order(group, -start)]
-    } else {
-      DT <- DT[order(group, -end)]
-    }
-  } else {
-    if (byStarts) {
-      DT <- DT[order(group, start)]
-    } else {
-      DT <- DT[order(group, end)]
-    }
-  }
-  # TODO: test naming, this is still not perfect
-  testName <- names(unlist(grl[1], use.names = FALSE)[1])
-  if (!is.null(testName)) {
-    DT[, grnames := names(unlist(grl, use.names = FALSE))]
-  }
-
-  asgrl <- makeGRangesListFromDataFrame(
-    DT, split.field = "group",
-    names.field = if(is.null(testName)) NULL else "grnames",
-    keep.extra.columns = TRUE)
-
-  names(asgrl) <- names(grl)
-
-  return(asgrl)
+  if (length(grl) == 0L) return(grl)
+  dt <- grDT(grl)
+  coordinate <- if (byStarts) dt$start else dt$end
+  row_order <- order(dt$group, if (decreasing) -coordinate else coordinate)
+  # Reorder the original ranges: table reconstruction can duplicate the
+  # reserved "names" column and lose seqinfo or range metadata.
+  result <- relist(unlist(grl, use.names = FALSE)[row_order], grl)
+  mcols(result) <- mcols(grl)
+  metadata(result) <- metadata(grl)
+  result
 }
 
 

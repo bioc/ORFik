@@ -1,0 +1,136 @@
+---
+title: "Speed optimization in ORFik"
+author: "ORFik contributors"
+output: BiocStyle::html_document
+vignette: >
+  %\VignetteIndexEntry{Speed optimization in ORFik}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, message=FALSE}
+library(ORFik)
+```
+
+# R calls can be fast
+
+Speed depends on the work performed per call, the representation of the data,
+and the amount of data moved. ORFik combines Bioconductor range objects,
+data.table operations, compressed storage, and compiled loops. Measure a
+complete analysis step before optimizing it: importing and converting data can
+cost more than the calculation. Use `system.time()` for elapsed time and
+`Rprof()` to identify expensive R calls. Keep input size, package versions,
+thread counts, and output equality alongside benchmark results.
+
+# Choose a representation for the next operation
+
+| Representation | Useful for | Tradeoff |
+|---|---|---|
+| Indexed BAM | Archiving alignments and querying genomic intervals | Decoding alignments repeatedly costs time; retains alignment information |
+| OFST (fst-backed) | Repeated ORFik analyses of converted reads | Conversion costs time and retains the fields selected by the exporter |
+| fst tables | Compressed column and row-range reads | Not a genomic interval index; row selection needs a suitable layout |
+| Rle coverage | Repeated coverage summaries | Compresses runs well, but does not retain individual alignments |
+| GRanges/GRangesList | Strand-aware interval and transcript operations | Object construction and repeated conversions have costs |
+
+Keep the original BAM when later analyses need tags or other fields omitted
+from a derived format. Convert once when repeated use justifies the storage.
+OFST is not a drop-in replacement for every BAM workflow. See the
+[importing data vignette](Importing_Data.html) for ORFik's import interfaces.
+The [fst documentation](https://www.fstpackage.org/) describes column selection,
+compression, and threading; actual throughput depends on disk and data shape.
+
+## Group once and update deliberately
+
+`data.table` groups and updates whole columns efficiently. Its updates use
+reference semantics: use `copy()` when a caller must retain the original table.
+Do not repeatedly grow a table one row at a time.
+
+```{r grouped-table}
+reads <- data.table::data.table(site = c(10L, 10L, 20L), score = c(2L, 3L, 1L))
+collapsed <- reads[, list(score = sum(score)), by = site]
+stopifnot(identical(collapsed$score, c(5L, 1L)))
+updated <- data.table::copy(collapsed)
+data.table::set(updated, i = 1L, j = "score", value = 6L)
+stopifnot(collapsed$score[1] == 5L)
+```
+
+# Send a batch through the native boundary
+
+Calling C or C++ once per interval still pays R dispatch, validation, and
+allocation per interval. ORFik's transcript mapping sends batches through its
+Rcpp interface, then loops in native code. Prepare vectors once, perform the
+work, and construct the result once. Compiled code still needs bounds checks
+and tests for empty inputs, strand, exon junctions, and integer limits.
+
+```{r batch-mapping}
+tx <- GRangesList(tx1 = GRanges("chr1", IRanges(c(101, 201), width = 10), "+"))
+query <- IRanges(c(1, 8), c(3, 13))
+names(query) <- c("1", "1") # transcript indices
+mapped <- pmapFromTranscriptF(query, tx, removeEmpty = TRUE)
+stopifnot(identical(as.integer(widthPerGroup(mapped)), c(3L, 6L)))
+```
+
+The repository's `benchmark/transcript_mapping/` compares complete mapping
+calls, including object construction. Use such comparisons before replacing a
+clear implementation with a more complicated one.
+
+# Loop at the right level
+
+A preallocated serial loop is often appropriate for small tasks. Vectorization
+helps when it removes repeated interpretation or allocation; a large temporary
+matrix can instead increase memory use. Batch by file, chromosome, or bounded
+row chunks when processing everything together would exceed memory.
+
+Parallelism helps when each task does enough work to cover scheduling and data
+transfer. Compare against `SerialParam()` with the same inputs first.
+
+| BiocParallel backend | Memory and process behavior | When to consider it |
+|---|---|---|
+| `SerialParam()` | Executes in the current R process | Small tasks, debugging, memory constraints |
+| `MulticoreParam()` | Forked processes initially share pages; writes can copy them | Substantial independent tasks on supported Unix systems |
+| `SnowParam(type = "SOCK")` | Separate R sessions receive serialized objects and hold their own copies | Portable process isolation, including Windows |
+
+Socket workers do **copy data**. Forking initially avoids a full copy, but writes
+and garbage collection can increase memory use. Forking also needs care around
+connections and threaded libraries. See the
+[BiocParallel introduction](https://www.bioconductor.org/packages/release/bioc/vignettes/BiocParallel/inst/doc/Introduction_To_BiocParallel.html)
+for platform restrictions and backend details.
+
+```{r serial-reference}
+chunks <- list(1:5, 6:10)
+reference <- lapply(chunks, sum)
+result <- BiocParallel::bplapply(chunks, sum, BPPARAM = BiocParallel::SerialParam())
+stopifnot(identical(result, reference))
+```
+
+For a real workload, pass an explicit backend and stop persistent workers even
+if a task fails. This optional example is not run while building the vignette:
+
+```{r socket-workers, eval=FALSE}
+run_chunks <- function(chunks) {
+  param <- BiocParallel::SnowParam(workers = 2, type = "SOCK")
+  on.exit(BiocParallel::bpstop(param), add = TRUE)
+  BiocParallel::bpstart(param)
+  BiocParallel::bplapply(chunks, sum, BPPARAM = param)
+}
+stopifnot(identical(run_chunks(chunks), reference))
+```
+
+Pass file paths or compact task descriptions when possible and let each worker
+read its own partition. Avoid exporting a whole genome-sized object to every
+socket worker. Limit workers by memory and storage throughput as well as CPU
+availability. Avoid nesting many processes around multithreaded fst,
+data.table, or native calls: the combined thread count can exceed available
+cores. Configure thread counts explicitly and record them with timings.
+
+# Verify before accepting a speedup
+
+Compare coordinates, ordering, names, metadata, and weighted counts against a
+trusted implementation. Include both strands and split alignments where
+relevant. Time both initial conversion and repeated use, and separate cold
+reads from cached reads. A useful speedup improves the full workload while
+preserving its biological result.
+
+```{r session-info}
+sessionInfo()
+```

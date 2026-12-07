@@ -8,3 +8,6 @@
 ^benchmark$
 ^LICENSE\.md$
 ^\.git$
+^\.agents$
+^\.codex$
+^\.aws$

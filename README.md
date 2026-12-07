@@ -86,6 +86,10 @@ library(ORFik)
 browseVignettes("ORFik")
 ```  
 Please read Bioconductor vignettes for detailed tutorials and examples.
+For storage formats, batching native calls, and choosing parallel backends, see
+[Speed optimization in ORFik](vignettes/Speed_optimization.Rmd).
+Repository development guidance is in
+[the ORFik skill](.agents/skills/orfik-development/SKILL.md).
 
 #### Feedback
 

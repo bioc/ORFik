@@ -277,20 +277,21 @@ test_that("real SIGINT cleans caches and SIGKILL caches are recovered on the nex
   testthat::skip_on_cran()
   testthat::skip_if_not_installed("callr")
   testthat::skip_if(Sys.info()[["sysname"]] != "Linux")
-  libs <- .libPaths()   # the child loads the ORFik under test (R CMD check library), not a source checkout
+  libs <- .libPaths()
+  source_path <- pkgload::pkg_path()
   x <- cache_setup()
   on.exit(unlink(x$root, recursive = TRUE))
   for (signal in c(2L, 9L)) {
     checkpoint <- file.path(x$root, paste0("ready-", signal, ".rds"))
-    child <- callr::r_bg(function(libs, primary, output, checkpoint) {
+    child <- callr::r_bg(function(libs, primary, output, checkpoint, source_path) {
       .libPaths(libs)
-      suppressPackageStartupMessages(requireNamespace("ORFik"))
+      devtools::load_all(source_path, quiet = TRUE)
       ORFik:::.ofst_with_scratch(primary, output, function(scratch) {
         saveRDS(1:10, file.path(scratch, "payload.rds"))
         saveRDS(list(scratch = scratch), checkpoint)
         repeat Sys.sleep(.1)
       })
-    }, args = list(libs, x$primary, x$output, checkpoint),
+    }, args = list(libs, x$primary, x$output, checkpoint, source_path),
     stdout = file.path(x$root, paste0("child-", signal, ".log")),
     stderr = file.path(x$root, paste0("child-", signal, ".err")))
     on.exit(if (child$is_alive()) child$kill(), add = TRUE)

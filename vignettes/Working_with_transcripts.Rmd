@@ -12,12 +12,12 @@ vignette: >
 
 # Introduction
 Welcome to the introduction to working with transcripts in ORFik. This vignette will walk you through how
-to find and manipulate the sections of transcript you want. And how to calculate coverage over these regions.
-`ORFik` is an R package containing various functions for analysis of RiboSeq, RNASeq, RCP-seq, TCP-seq, Chip-seq and Cage data, we advice you to read Importing data vignette, before starting this one.
+to find and manipulate the sections of transcript you want. You will also learn how to calculate coverage over these regions.
+`ORFik` is an R package containing various functions for analysis of RiboSeq, RNASeq, RCP-seq, TCP-seq, Chip-seq and Cage data, we recommend reading the [importing data vignette](Importing_Data.html) first.
 
 ## Motivation
 Working with all the specific regions of transcripts can be hard. The standard Bioconductor
-packages GenomicRanges and GenomicFeatures does not solve most of these problems, so
+packages GenomicRanges and GenomicFeatures provide the foundation for these operations;
 ORFik extends this ecosystem with what we call TranscriptRanges and TranscriptFeatures.
 We will here learn how to use ORFik
 effectively getting the transcript regions we want and compute coverage over those regions etc.
@@ -187,7 +187,8 @@ To get coverage of a full region per read length
 
 ```{r eval = TRUE, echo = TRUE, message = FALSE}
 dt <- regionPerReadLength(loadRegion(df, "cds", txNames)[1], ribo, 
-                          exclude.zero.cov.grl = FALSE, drop.zero.dt = FALSE)
+                          exclude.zero.cov.grl = FALSE, drop.zero.dt = FALSE,
+                          BPPARAM = BiocParallel::SerialParam())
 # Remember to set scoring to scoring used above for dt
 coverageHeatMap(dt, scoring = NULL)
 ```

@@ -64,6 +64,8 @@ Imports:
   withr
 RoxygenNote: 7.3.3
 Suggests:
+  devtools,
+  pkgload,
   callr,
   testthat,
   rmarkdown,

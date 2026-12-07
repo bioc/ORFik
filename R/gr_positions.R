@@ -87,18 +87,21 @@ assignLastExonsStopSite <- function(grl, newStops, is.circular =
     grl@unlistData$group <- NULL
   }
   dt <- grDT(grl)
-  idx = dt[, .I[.N], by = group]
+  idx <- dt[, .I[.N], by = group]$V1
 
-
-  dt[idx$V1]$start[!posIndices] <- newStops[!posIndices]
+  data.table::set(dt, i = idx[!posIndices], j = "start",
+                  value = newStops[!posIndices])
   if (is.circular) { # For positive strand, make failsafe on seqlength
-    dt[idx$V1]$end[posIndices] <- newStops[posIndices]
+    data.table::set(dt, i = idx[posIndices], j = "end",
+                    value = newStops[posIndices])
   } else { # Not circular, check if seqlengths exist
     if (all(!is.na(seqlengths(grl)))) { # All seqlengths seq
       seqlengths.per <- seqlengths(grl)[seqnamesPerGroup(grl[posIndices], FALSE)]
-      dt[idx$V1]$end[posIndices] <- pmin(newStops[posIndices], seqlengths.per)
+      data.table::set(dt, i = idx[posIndices], j = "end",
+                      value = pmin(newStops[posIndices], seqlengths.per))
     } else {
-      dt[idx$V1]$end[posIndices] <- newStops[posIndices]
+      data.table::set(dt, i = idx[posIndices], j = "end",
+                      value = newStops[posIndices])
     }
   }
   ngrl <-

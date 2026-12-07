@@ -1,3 +1,14 @@
+ORFik 1.35.0
+============
+
+    o Update terminal exon coordinates directly by row and column, avoiding
+      nested data.table replacement errors on newer Bioconductor.
+    o Sort original ranges without table reconstruction to preserve range
+      names, metadata, and seqinfo.
+    o Development signal tests load the source checkout in child processes.
+    o Add a reproducible speed optimization vignette covering storage,
+      batched native calls, and BiocParallel memory and scheduling costs.
+
 ORFik 1.29.29
 =============
 

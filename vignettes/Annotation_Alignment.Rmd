@@ -15,7 +15,7 @@ vignette: >
 Welcome to the `ORFik` package.
 `ORFik` is an R package for analysis of transcript and translation features through manipulation of sequence data and NGS data.
 
-This vignette will walk you through how to how to download annotation and align data with ORFik.
+This vignette will walk you through how to download annotation and align data with ORFik.
 
 Here we will show a full example of aligning RNA-seq from yeast using the SacCer3 genome.
 

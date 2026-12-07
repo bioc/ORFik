@@ -299,8 +299,7 @@ dt[startCodonCoverage > 5,]
 # Will create interactive plot for Ribo-seq and RNA-seq sample: Wild type rep 3
 #¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤¤#
 # This package also available on Bioconductor since Bioc version 3.14
-# BiocManager::install("RiboCrypt")
-devtools::install_github("m-swirski/RiboCrypt", dependencies = TRUE) # Restart R if you already had RiboCrypt installed
+BiocManager::install("RiboCrypt")
 library(RiboCrypt)
 cds <- loadRegion(df.rfp, "cds")
 mrna <- loadRegion(df.rfp, "mrna")

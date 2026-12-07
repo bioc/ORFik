@@ -14,9 +14,11 @@ vignette: >
 
 Welcome to the `ORFik` package. 
 `ORFik` is an R package for analysis of transcript and translation features through manipulation of sequence data and NGS data like Ribo-Seq, RNA-Seq, TCP-Seq and CAGE. It is generalized in the sense that any transcript region can be analysed,
-as the name hints to, it was made with investigation of ribosomal patterns over Open Reading Frames (ORFs) as it's primary use case.  
+Its primary use case is investigating ribosomal patterns over open reading frames (ORFs).
 
-This vignette will walk you through our detailed package usage with examples. 
+This vignette introduces the package through worked examples. For storage
+formats, batching, and parallel execution, see
+[Speed optimization in ORFik](Speed_optimization.html).
 
 
 `ORFik` currently supports:  

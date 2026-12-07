@@ -516,3 +516,52 @@ test_that("pmapFromTranscriptF works as intended", {
   res <- pmapFromTranscriptF(x, grl)
   expect_equal(ranges(res), ranges(grl))
 })
+
+test_that("sorting preserves range names, ORF metadata, and seqinfo", {
+  x <- GRangesList(tx = GRanges("chr1", IRanges(c(20, 10), width = 3), "-"))
+  names(x[[1]]) <- c("inner-a", "inner-b")
+  x@unlistData$names <- c("tx_1", "tx_2")
+  x@unlistData$score <- c(7L, 9L)
+  seqlengths(x) <- 100L
+  metadata(x) <- list(source = "fixture")
+  mcols(x)$gene <- "gene1"
+  before <- serialize(x, NULL)
+  sorted <- ORFik:::gSort(x)
+  expect_identical(start(sorted[[1]]), c(10L, 20L))
+  expect_identical(names(sorted[[1]]), c("inner-b", "inner-a"))
+  expect_identical(sorted@unlistData$names, c("tx_2", "tx_1"))
+  expect_identical(sorted@unlistData$score, c(9L, 7L))
+  expect_identical(seqinfo(sorted), seqinfo(x))
+  expect_identical(metadata(sorted), metadata(x))
+  expect_identical(mcols(sorted), mcols(x))
+  expect_identical(serialize(x, NULL), before)
+})
+
+test_that("trailer extension updates only terminal coordinates on both strands", {
+  x <- GRangesList(
+    plus = GRanges("chr1", IRanges(c(10, 30), c(20, 40)), "+"),
+    minus = GRanges("chr1", IRanges(c(70, 50), c(80, 60)), "-"))
+  names(x@unlistData) <- paste0("exon", 1:4)
+  x@unlistData$names <- rep(c("plus_1", "minus_1"), each = 2)
+  x@unlistData$score <- 1:4
+  seqlengths(x) <- 100L
+  before <- serialize(x, NULL)
+  result <- extendTrailers(x, 5L)
+  expect_identical(start(result@unlistData), c(10L, 30L, 70L, 45L))
+  expect_identical(end(result@unlistData), c(20L, 45L, 80L, 60L))
+  expect_identical(result@unlistData$names, x@unlistData$names)
+  expect_identical(result@unlistData$score, x@unlistData$score)
+  expect_identical(seqinfo(result), seqinfo(x))
+  expect_identical(serialize(x, NULL), before)
+})
+
+test_that("range table conversion retains one metadata names column", {
+  x <- GRangesList(tx = GRanges("chr1", IRanges(c(10, 20), width = 3), "+"))
+  names(x@unlistData) <- c("inner1", "inner2")
+  x@unlistData$names <- c("tx_1", "tx_2")
+  before <- serialize(x, NULL)
+  dt <- ORFik:::grDT(x)
+  expect_false(anyDuplicated(colnames(dt)) > 0L)
+  expect_identical(dt$names, c("tx_1", "tx_2"))
+  expect_identical(serialize(x, NULL), before)
+})
